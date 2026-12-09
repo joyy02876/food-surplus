@@ -44,3 +44,8 @@ next-env.d.ts
 /data/db.json
 /data/db.json.tmp*
 /data/.db-*.json
+
+# prisma / local sqlite database
+/prisma/*.db
+/prisma/*.db-journal
+/prisma/migrations/dev.db*

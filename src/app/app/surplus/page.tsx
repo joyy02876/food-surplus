@@ -1,5 +1,6 @@
 import { readDB } from "@/lib/store";
 import { fmtLongDate } from "@/lib/format";
+import { todayISO } from "@/lib/clock";
 import { Badge, Eyebrow } from "@/components/ui";
 import { SurplusWorkspace } from "@/components/surplus-workspace";
 
@@ -17,7 +18,7 @@ export default async function SurplusPage() {
     <div className="space-y-6">
       <section className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <Eyebrow>Surplus detection · {fmtLongDate("2026-12-04")}</Eyebrow>
+          <Eyebrow>Surplus detection · {fmtLongDate(todayISO())}</Eyebrow>
           <h1 className="mt-2 font-display text-3xl font-medium tracking-[-0.015em] text-ink sm:text-[36px]">
             From photo to safe, coordinated surplus
           </h1>
@@ -44,7 +45,7 @@ export default async function SurplusPage() {
           status: request.status,
           surplusRecordId: request.surplusRecordId,
         }))}
-        todayLabel={fmtLongDate("2026-12-04")}
+        todayLabel={fmtLongDate(todayISO())}
       />
 
       <section className="rounded-2xl border border-line bg-ivory/60 p-4 text-[11px] leading-relaxed text-muted">

@@ -1,0 +1,266 @@
+// FoodWise 2.0 — multi-tenant platform schema.
+//
+// SQLite (dev) note: SQLite has no native enums and no Json column, so
+// role/unit/status fields are stored as strings and validated in the app layer.
+//
+// The legacy demo prototype persisted to data/db.json (see src/lib/store.ts).
+// This schema is the normalized platform store that the modules migrate onto;
+// the JSON store is kept as a bridge while the modules are wired up.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Hotel {
+  id        String   @id @default(cuid())
+  name      String
+  group     String?
+  location  String?
+  timezone  String   @default("Asia/Dubai")
+  currency  String   @default("AED")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users         User[]
+  kitchens      Kitchen[]
+  mealServices  MealService[]
+  categories    IngredientCategory[]
+  ingredients   Ingredient[]
+  suppliers     Supplier[]
+  inventory     InventoryItem[]
+  stockMovements StockMovement[]
+  budgets       WeeklyBudget[]
+  expenses      BudgetExpense[]
+  forecasts     GuestForecast[]
+  auditEvents   AuditEvent[]
+
+  @@index([name])
+}
+
+model User {
+  id           String   @id @default(cuid())
+  hotelId      String
+  email        String   @unique
+  name         String
+  role         String
+  passwordHash String
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  hotel       Hotel       @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  auditEvents AuditEvent[]
+
+  @@index([hotelId])
+}
+
+model Kitchen {
+  id       String  @id @default(cuid())
+  hotelId  String
+  name     String
+  location String?
+  capacity Int?
+
+  hotel         Hotel           @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  mealServices  MealService[]
+  stockMovements StockMovement[]
+
+  @@index([hotelId])
+}
+
+model MealService {
+  id           String  @id @default(cuid())
+  hotelId      String
+  kitchenId    String?
+  name         String
+  startTime    String
+  endTime      String
+  coversTarget Int?
+
+  hotel      Hotel          @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  kitchen    Kitchen?       @relation(fields: [kitchenId], references: [id])
+  forecasts  GuestForecast[]
+
+  @@index([hotelId])
+  @@index([kitchenId])
+}
+
+model IngredientCategory {
+  id      String @id @default(cuid())
+  hotelId String
+  name    String
+
+  hotel       Hotel        @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  ingredients Ingredient[]
+
+  @@index([hotelId])
+}
+
+model Ingredient {
+  id           String   @id @default(cuid())
+  hotelId      String
+  categoryId   String?
+  name         String
+  unit         String
+  currentStock Float    @default(0)
+  parLevel     Float?
+  reorderPoint Float?
+  unitCost     Float    @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  hotel          Hotel             @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  category       IngredientCategory? @relation(fields: [categoryId], references: [id])
+  supplierPrices SupplierPrice[]
+  inventoryItems InventoryItem[]
+  stockMovements StockMovement[]
+
+  @@index([hotelId])
+  @@index([categoryId])
+}
+
+model Supplier {
+  id           String   @id @default(cuid())
+  hotelId      String
+  name         String
+  contact      String?
+  email        String?
+  phone        String?
+  leadTimeDays Int      @default(1)
+  rating       Float?
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  hotel  Hotel           @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  prices SupplierPrice[]
+
+  @@index([hotelId])
+}
+
+model SupplierPrice {
+  id            String   @id @default(cuid())
+  supplierId    String
+  ingredientId  String
+  unitPrice     Float
+  unit          String
+  effectiveFrom DateTime @default(now())
+
+  supplier   Supplier   @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+
+  @@index([supplierId])
+  @@index([ingredientId])
+}
+
+model InventoryItem {
+  id           String    @id @default(cuid())
+  hotelId      String
+  ingredientId String
+  batchCode    String?
+  quantity     Float
+  unit         String
+  location     String?
+  expiresAt    DateTime?
+  receivedAt   DateTime  @default(now())
+
+  hotel      Hotel      @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+
+  @@index([hotelId])
+  @@index([ingredientId])
+}
+
+model StockMovement {
+  id           String   @id @default(cuid())
+  hotelId      String
+  ingredientId String
+  kitchenId    String?
+  // "receive" | "consume" | "waste" | "adjust"
+  type         String
+  quantity     Float
+  unit         String
+  note         String?
+  occurredAt   DateTime @default(now())
+
+  hotel      Hotel      @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+  kitchen    Kitchen?   @relation(fields: [kitchenId], references: [id])
+
+  @@index([hotelId])
+  @@index([ingredientId])
+}
+
+model WeeklyBudget {
+  id             String   @id @default(cuid())
+  hotelId        String
+  weekStart      String
+  currency       String   @default("AED")
+  totalBudget    Float
+  foodCostTarget Float?
+  note           String?
+  createdAt      DateTime @default(now())
+
+  hotel    Hotel           @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  expenses BudgetExpense[]
+
+  @@index([hotelId])
+}
+
+model BudgetExpense {
+  id          String   @id @default(cuid())
+  hotelId     String
+  budgetId    String?
+  category    String
+  description String
+  amount      Float
+  incurredOn  String
+  createdAt   DateTime @default(now())
+
+  hotel  Hotel        @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  budget WeeklyBudget? @relation(fields: [budgetId], references: [id])
+
+  @@index([hotelId])
+  @@index([budgetId])
+}
+
+model GuestForecast {
+  id              String   @id @default(cuid())
+  hotelId         String
+  mealServiceId   String?
+  serviceDate     String
+  mealType        String
+  predictedCovers Int
+  actualCovers    Int?
+  confidence      Float?
+  model           String?
+  createdAt       DateTime @default(now())
+
+  hotel       Hotel        @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  mealService MealService? @relation(fields: [mealServiceId], references: [id])
+
+  @@index([hotelId])
+  @@index([mealServiceId])
+  @@index([serviceDate])
+}
+
+model AuditEvent {
+  id        String   @id @default(cuid())
+  hotelId   String?
+  userId    String?
+  action    String
+  entity    String?
+  entityId  String?
+  detail    String?
+  createdAt DateTime @default(now())
+
+  hotel Hotel? @relation(fields: [hotelId], references: [id])
+  user  User?  @relation(fields: [userId], references: [id])
+
+  @@index([hotelId])
+  @@index([userId])
+}

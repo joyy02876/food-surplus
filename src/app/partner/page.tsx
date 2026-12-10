@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { readDB } from "@/lib/store";
 import { fmtLongDate } from "@/lib/format";
+import { todayISO } from "@/lib/clock";
 import { Badge, Card, Eyebrow, Stat, buttonClass, cx } from "@/components/ui";
 import { RequestCard } from "@/components/request-card";
 
@@ -72,7 +73,7 @@ export default async function PartnerPortalPage({
       <main className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6">
         <section className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <Eyebrow>Acting as a demo partner · {fmtLongDate("2026-12-04")}</Eyebrow>
+            <Eyebrow>Acting as a demo partner · {fmtLongDate(todayISO())}</Eyebrow>
             <h1 className="mt-2 font-display text-3xl font-medium tracking-[-0.015em] text-ink">
               {activePartner.name}
             </h1>

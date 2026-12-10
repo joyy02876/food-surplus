@@ -10,8 +10,8 @@ import type {
   SurplusRecord,
   Weekday,
 } from "./types";
+import { addDays, startOfWeek, todayISO, weekdayOfISO } from "./clock";
 
-const TODAY = "2026-12-04";
 const WEEKDAYS: Weekday[] = [
   "Sunday",
   "Monday",
@@ -21,10 +21,6 @@ const WEEKDAYS: Weekday[] = [
   "Friday",
   "Saturday",
 ];
-
-function weekdayOf(date: string): Weekday {
-  return WEEKDAYS[new Date(`${date}T12:00:00Z`).getUTCDay()];
-}
 
 function mulberry32(seed: number) {
   let a = seed >>> 0;
@@ -182,29 +178,30 @@ const RATES: Record<string, number> = {
   "mezze-platter": 0.38,
 };
 
-const HISTORY: Array<[string, number]> = [
-  ["2026-11-12", 214],
-  ["2026-11-13", 239],
-  ["2026-11-14", 248],
-  ["2026-11-18", 203],
-  ["2026-11-19", 221],
-  ["2026-11-20", 243],
-  ["2026-11-21", 251],
-  ["2026-11-25", 198],
-  ["2026-11-26", 218],
-  ["2026-11-27", 240],
-  ["2026-11-28", 247],
-  ["2026-12-02", 206],
-  ["2026-12-03", 223],
-];
+// The demo runs a Wed–Sat dinner service. History is the four most recent
+// complete weeks plus whatever days of the current week are already past —
+// always anchored to the real "today" so the demo never goes stale.
+function historyDates(today: string): Array<[string, number]> {
+  const monday = startOfWeek(today);
+  const rows: Array<[string, number]> = [];
+  for (let week = 4; week >= 0; week -= 1) {
+    for (const dayIndex of [2, 3, 4, 5]) {
+      const date = addDays(monday, -week * 7 + dayIndex); // Wed..Sat
+      if (date >= today) continue;
+      const guests = 210 + ((week * 7 + dayIndex * 3) % 7) * 6;
+      rows.push([date, guests]);
+    }
+  }
+  return rows;
+}
 
-function buildServices(rng: () => number): Service[] {
+function buildServices(rng: () => number, today: string): Service[] {
   const services: Service[] = [];
   let seq = 0;
 
-  for (const [date, guests] of HISTORY) {
+  for (const [date, guests] of historyDates(today)) {
     seq += 1;
-    const weekday = weekdayOf(date);
+    const weekday = weekdayOfISO(date);
     const prepared: Record<string, number> = {};
     const consumed: Record<string, number> = {};
 
@@ -229,9 +226,9 @@ function buildServices(rng: () => number): Service[] {
   }
 
   services.push({
-    id: `svc-${TODAY.replaceAll("-", "")}`,
-    date: TODAY,
-    weekday: weekdayOf(TODAY),
+    id: `svc-${today.replaceAll("-", "")}`,
+    date: today,
+    weekday: weekdayOfISO(today),
     serviceType: "Dinner",
     expectedGuests: 220,
     status: "upcoming",
@@ -247,8 +244,17 @@ interface ExtraSeedInfo {
   key: string;
 }
 
-function buildSurplus(services: Service[]): ExtraSeedInfo[] {
+function latestCompletedDate(services: Service[]): string {
+  return services
+    .filter((service) => service.status === "completed")
+    .map((service) => service.date)
+    .sort()
+    .pop() ?? "";
+}
+
+function buildSurplus(services: Service[], today: string): ExtraSeedInfo[] {
   const items: ExtraSeedInfo[] = [];
+  const latest = latestCompletedDate(services);
   let n = 1000;
 
   for (const service of services) {
@@ -261,7 +267,7 @@ function buildSurplus(services: Service[]): ExtraSeedInfo[] {
       if (qtyKg < 12) continue;
 
       n += 1;
-      const isPending = service.date === "2026-12-03";
+      const isPending = service.date === latest;
       const record: SurplusRecord = {
         id: `sur-${n}`,
         serviceId: service.id,
@@ -303,31 +309,37 @@ function buildSurplus(services: Service[]): ExtraSeedInfo[] {
     }
   }
 
+  void today;
   return items;
 }
 
-function requestEvents(base: RequestEvent[]): RequestEvent[] {
-  return base;
-}
-
-function buildRequests(records: ExtraSeedInfo[]): RedistributionRequest[] {
+function buildRequests(services: Service[], items: ExtraSeedInfo[]): RedistributionRequest[] {
   const requests: RedistributionRequest[] = [];
-  const byKey = new Map(records.map((item) => [item.key, item.record]));
+  const svcById = new Map(services.map((service) => [service.id, service]));
+  const dateOf = (record: SurplusRecord) => svcById.get(record.serviceId)?.date ?? "";
+
+  const pick = (dishId: string, index: number, fromEnd = false): SurplusRecord | undefined => {
+    const list = items
+      .map((item) => item.record)
+      .filter((record) => record.dishId === dishId)
+      .sort((a, b) => dateOf(a).localeCompare(dateOf(b)));
+    return fromEnd ? list[list.length - 1 - index] : list[index];
+  };
 
   const make = (
     code: string,
-    key: string,
+    record: SurplusRecord | undefined,
     partnerId: string,
     status: RedistributionRequest["status"],
     windowLabel: string,
     createdBy: string,
-    createdAt: string,
     events: RequestEvent[],
   ) => {
-    const record = byKey.get(key);
     if (!record) return;
     const dish = dishes.find((d) => d.id === record.dishId);
     if (!dish) return;
+    const serviceDate = dateOf(record);
+    const createdAt = `${serviceDate}T22:55:00.000Z`;
 
     requests.push({
       id: `req-${code.slice(2)}`,
@@ -343,166 +355,117 @@ function buildRequests(records: ExtraSeedInfo[]): RedistributionRequest[] {
       createdBy,
       createdAt,
       updatedAt: events[events.length - 1]?.at ?? createdAt,
-      events: requestEvents(events),
+      events,
     });
     record.requestId = `req-${code.slice(2)}`;
     record.outcome = "requested";
   };
 
-  make(
-    "R-2037",
-    "2026-11-19|roasted-vegetables",
-    "p-albarsha",
-    "completed",
-    "19:30 – 21:00",
-    "Amina Haddad",
-    "2026-11-19T22:55:00.000Z",
-    [
-      {
-        at: "2026-11-19T22:55:00.000Z",
-        actor: "manager",
-        text: "Amina approved the surplus request after safety verification.",
-      },
-      {
-        at: "2026-11-19T22:56:00.000Z",
-        actor: "agent",
-        text: "Request sent to Al Barsha Community Kitchen (demo partner).",
-      },
-      {
-        at: "2026-11-20T08:05:00.000Z",
-        actor: "partner",
-        text: "Accepted. Collection scheduled for 19:30 – 21:00.",
-      },
-      {
-        at: "2026-11-20T19:42:00.000Z",
-        actor: "partner",
-        text: "Collection confirmed — chilled crate, temperature log checked.",
-      },
-      {
-        at: "2026-11-20T20:10:00.000Z",
-        actor: "partner",
-        text: "Marked as completed. Received at the community kitchen.",
-      },
-    ],
-  );
+  const olderVeg = pick("roasted-vegetables", 0);
+  const midVeg = pick("roasted-vegetables", 0, true);
+  const olderRice = pick("saffron-rice", 1);
 
-  make(
-    "R-2038",
-    "2026-11-20|saffron-rice",
-    "p-harbour",
-    "declined",
-    "20:00 – 21:30",
-    "Amina Haddad",
-    "2026-11-20T23:05:00.000Z",
-    [
-      {
-        at: "2026-11-20T23:05:00.000Z",
-        actor: "manager",
-        text: "Amina approved the surplus request after safety verification.",
-      },
-      {
-        at: "2026-11-21T07:40:00.000Z",
-        actor: "partner",
-        text: "Declined — no refrigerated vehicle available for this window.",
-      },
-    ],
-  );
+  if (olderVeg) {
+    const d = dateOf(olderVeg);
+    make("R-2037", olderVeg, "p-albarsha", "completed", "19:30 – 21:00", "Amina Haddad", [
+      { at: `${d}T22:55:00.000Z`, actor: "manager", text: "Amina approved the surplus request after safety verification." },
+      { at: `${d}T22:56:00.000Z`, actor: "agent", text: "Request sent to Al Barsha Community Kitchen (demo partner)." },
+      { at: `${addDays(d, 1)}T08:05:00.000Z`, actor: "partner", text: "Accepted. Collection scheduled for 19:30 – 21:00." },
+      { at: `${addDays(d, 1)}T19:42:00.000Z`, actor: "partner", text: "Collection confirmed — chilled crate, temperature log checked." },
+      { at: `${addDays(d, 1)}T20:10:00.000Z`, actor: "partner", text: "Marked as completed. Received at the community kitchen." },
+    ]);
+  }
 
-  make(
-    "R-2039",
-    "2026-11-26|roasted-vegetables",
-    "p-harbour",
-    "completed",
-    "09:00 – 10:30",
-    "Amina Haddad",
-    "2026-11-26T23:00:00.000Z",
-    [
-      {
-        at: "2026-11-26T23:00:00.000Z",
-        actor: "manager",
-        text: "Amina approved the surplus request after safety verification.",
-      },
-      {
-        at: "2026-11-27T07:50:00.000Z",
-        actor: "partner",
-        text: "Accepted. Collection scheduled for 09:00 – 10:30 the next morning.",
-      },
-      {
-        at: "2026-11-27T09:35:00.000Z",
-        actor: "partner",
-        text: "Collected from loading dock B.",
-      },
-      {
-        at: "2026-11-27T09:40:00.000Z",
-        actor: "partner",
-        text: "Marked as completed.",
-      },
-    ],
-  );
+  if (olderRice) {
+    const d = dateOf(olderRice);
+    make("R-2038", olderRice, "p-harbour", "declined", "20:00 – 21:30", "Amina Haddad", [
+      { at: `${d}T23:05:00.000Z`, actor: "manager", text: "Amina approved the surplus request after safety verification." },
+      { at: `${addDays(d, 1)}T07:40:00.000Z`, actor: "partner", text: "Declined — no refrigerated vehicle available for this window." },
+    ]);
+  }
+
+  if (midVeg) {
+    const d = dateOf(midVeg);
+    make("R-2039", midVeg, "p-harbour", "completed", "09:00 – 10:30", "Amina Haddad", [
+      { at: `${d}T23:00:00.000Z`, actor: "manager", text: "Amina approved the surplus request after safety verification." },
+      { at: `${addDays(d, 1)}T07:50:00.000Z`, actor: "partner", text: "Accepted. Collection scheduled for 09:00 – 10:30 the next morning." },
+      { at: `${addDays(d, 1)}T09:35:00.000Z`, actor: "partner", text: "Collected from loading dock B." },
+      { at: `${addDays(d, 1)}T09:40:00.000Z`, actor: "partner", text: "Marked as completed." },
+    ]);
+  }
 
   return requests;
 }
 
 export function buildSeedDB(): DB {
+  const today = todayISO();
   const rng = mulberry32(20261204);
-  const services = buildServices(rng);
-  const surplusItems = buildSurplus(services);
-  const requests = buildRequests(surplusItems);
+  const services = buildServices(rng, today);
+  const surplusItems = buildSurplus(services, today);
+  const requests = buildRequests(services, surplusItems);
   const records = surplusItems.map((item) => item.record);
 
-  const veg103 = records.find((r) => r.serviceId === "svc-20261203");
-  const rice1127 = records.find((r) => r.serviceId === "svc-20261127");
-  const veg1126 = records.find((r) => r.serviceId === "svc-20261126");
-
-  for (const record of records) {
-    if (record.safety.status === "pending") continue;
-    if (record.dishId === "saffron-rice" && record.serviceId === "svc-20261113") {
+  // Spread a few non-requested outcomes across the oldest records for variety.
+  const ordered = [...records].sort((a, b) => a.serviceId.localeCompare(b.serviceId));
+  let composted = false;
+  let reused = false;
+  for (const record of ordered) {
+    if (record.outcome !== "internal_use") continue;
+    if (!composted && record.dishId === "saffron-rice") {
       record.outcome = "composted";
-    }
-    if (record.dishId === "roasted-vegetables" && record.serviceId === "svc-20261112") {
+      composted = true;
+    } else if (!reused && record.dishId === "roasted-vegetables") {
       record.outcome = "internal_use";
-    }
-    if (record.dishId === "saffron-rice" && record.serviceId === "svc-20261127") {
-      record.outcome = "internal_use";
+      reused = true;
     }
   }
 
   const now = new Date().toISOString();
+  const sortedDesc = [...records].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const mostRecent = sortedDesc[0];
+  const priorService = services
+    .filter((service) => service.status === "completed")
+    .sort((a, b) => b.date.localeCompare(a.date))[1];
+  const priorRecord = records.find((record) => record.serviceId === priorService?.id);
+  const weekAgoService = services
+    .filter((service) => service.status === "completed")
+    .sort((a, b) => b.date.localeCompare(a.date))[4];
+  const weekAgoRecord = records.find((record) => record.serviceId === weekAgoService?.id);
 
   const activity: Activity[] = [
     {
       id: "act-1",
-      at: "2026-11-27T09:40:00.000Z",
+      at: `${priorService?.date ?? today}T09:40:00.000Z`,
       kind: "partner",
-      text: `Harbour Lights collected ${veg1126?.qtyKg.toFixed(1) ?? "35.9"} kg of roasted vegetables (R-2039).`,
+      text: `Harbour Lights collected ${weekAgoRecord?.qtyKg.toFixed(1) ?? "35.9"} kg of roasted vegetables (R-2039).`,
     },
     {
       id: "act-2",
-      at: "2026-11-27T09:42:00.000Z",
+      at: `${priorService?.date ?? today}T09:42:00.000Z`,
       kind: "learning",
       text: "Outcome logged. FoodWise keeps Thursday vegetable surplus in the learning history.",
     },
     {
       id: "act-3",
-      at: "2026-11-27T22:40:00.000Z",
+      at: `${weekAgoService?.date ?? today}T22:40:00.000Z`,
       kind: "surplus",
-      text: `Recorded ${rice1127?.qtyKg.toFixed(1) ?? "46.6"} kg saffron rice surplus after Friday dinner.`,
+      text: `Recorded ${priorRecord?.qtyKg.toFixed(1) ?? "46.6"} kg surplus after the most recent dinner service.`,
     },
     {
       id: "act-4",
-      at: "2026-11-28T10:10:00.000Z",
+      at: `${addDays(weekAgoService?.date ?? today, 1)}T10:10:00.000Z`,
       kind: "agent",
-      text: "Waste Memory: saffron rice has generated surplus on 3 consecutive Friday services.",
+      text: "Waste Memory: saffron rice has generated surplus on multiple consecutive Friday services.",
     },
     {
       id: "act-5",
-      at: "2026-12-03T22:40:00.000Z",
+      at: `${mostRecent?.createdAt.slice(0, 10) ?? today}T22:40:00.000Z`,
       kind: "surplus",
-      text: `Recorded ${veg103?.qtyKg.toFixed(1) ?? "36.4"} kg roasted vegetable surplus. Safety verification is still pending.`,
+      text: `Recorded ${mostRecent?.qtyKg.toFixed(1) ?? "36.4"} kg surplus. Safety verification is still pending.`,
     },
     {
       id: "act-6",
-      at: "2026-12-04T08:55:00.000Z",
+      at: `${today}T08:55:00.000Z`,
       kind: "agent",
       text: "Daily briefing ready: 220 guests tonight. Friday rice pattern is due to repeat.",
     },
@@ -528,7 +491,7 @@ export function buildSeedDB(): DB {
     dishes,
     ingredients,
     services,
-    todayServiceId: `svc-${TODAY.replaceAll("-", "")}`,
+    todayServiceId: `svc-${today.replaceAll("-", "")}`,
     decisions,
     surplusRecords: records,
     partners: [

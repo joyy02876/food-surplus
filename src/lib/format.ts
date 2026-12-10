@@ -1,4 +1,5 @@
 import type { Weekday } from "./types";
+import { addDays, todayISO } from "./clock";
 
 const MONTHS = [
   "January",
@@ -87,8 +88,9 @@ export function fmtPct(value: number, digits = 0): string {
 
 export function relativeToToday(iso: string): string {
   const day = iso.slice(0, 10);
-  if (day === "2026-12-04") return "today";
-  if (day === "2026-12-03") return "yesterday";
+  const today = todayISO();
+  if (day === today) return "today";
+  if (day === addDays(today, -1)) return "yesterday";
   return fmtDate(day);
 }
 

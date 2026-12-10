@@ -1,5 +1,6 @@
 import type { DB, Weekday } from "./types";
 import { weekdayOf } from "./format";
+import { todayISO } from "./clock";
 
 export interface WasteEvidence {
   recordId: string;
@@ -128,5 +129,5 @@ export function surplusLeaders(db: DB): SurplusLeader[] {
 }
 
 export function patternFor(db: DB, dishId: string): WastePattern | undefined {
-  return detectWastePatterns(db, weekdayOf("2026-12-04")).find((p) => p.dishId === dishId);
+  return detectWastePatterns(db, weekdayOf(todayISO())).find((p) => p.dishId === dishId);
 }

@@ -6,11 +6,20 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "db:generate": "prisma generate",
+    "db:push": "prisma db push",
+    "db:seed": "prisma db seed",
+    "db:reset": "prisma db push --force-reset && prisma db seed"
+  },
+  "prisma": {
+    "seed": "node --import tsx prisma/seed.mts"
   },
   "dependencies": {
+    "@prisma/client": "^6.19.3",
     "lucide-react": "^1.87.0",
     "next": "16.5.0",
+    "prisma": "^6.19.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "recharts": "^3.11.3"
@@ -23,6 +32,7 @@
     "eslint": "^10",
     "eslint-config-next": "16.5.0",
     "tailwindcss": "4.3.3",
+    "tsx": "^4.20.6",
     "typescript": "^5"
   }
 }

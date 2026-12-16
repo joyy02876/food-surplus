@@ -82,8 +82,13 @@ AI Assistant · Reports · Settings**. The signed-in hotel is always visible in 
 - **SQLite via Node's built-in `node:sqlite`** (`DatabaseSync`), accessed only from server code.
 - **Server-side sessions**: passwords hashed with `scrypt` + per-user 16-byte salt and compared
   with `timingSafeEqual`; session tokens are 32 random bytes, stored only as SHA-256 hashes in
-  `sessions`, sent as an `httpOnly`, `SameSite=Lax` cookie (adds `Secure` behind HTTPS). Tenant
-  scope is always derived from the session record — never from a URL or request parameter.
+  `sessions`, sent in an `httpOnly`, `SameSite=Lax` cookie (adds `Secure` behind HTTPS) signed with
+  HMAC-SHA256 (`FW_SESSION_SECRET` env, with a demo fallback). On a single instance every request
+  is validated against the `sessions` row and logout revokes it via `session_revocations`. On
+  multi-instance serverless hosting, where a page may run on an instance that never saw the login,
+  the signed cookie is additionally verified and bound to the (deterministically seeded) user id.
+  Tenant scope is always derived from the session/user record — never from a URL or request
+  parameter.
 - **Single source of truth for numbers**: all figures come from synchronous engine modules over
   the database; UI pages are server components that call the same engines the API routes use.
 
@@ -138,6 +143,7 @@ isolated in `src/lib/db.ts`, so a hosted database can replace SQLite without tou
 | `hotels` | `id` PK, `name`, `city`, `rooms`, `scenario_*`, `daily_budget`, `weekly_budget`, `buffer_pct` | Tenants and their financial/forecast settings |
 | `users` | `id` PK, `hotel_id`, `email` UNIQUE, `name`, `role`, `password_hash`, `password_salt` | Managers; scrypt hash (128 hex) + 16-byte salt |
 | `sessions` | `token_hash` PK (SHA-256 hex), `user_id`, `expires_at`, `created_at` | Server-side sessions (7-day TTL) |
+| `session_revocations` | `token_hash` PK, `revoked_at` | Logged-out sessions, checked before accepting a signed cookie without a session row |
 | `suppliers` | `id` PK, `hotel_id`, `name`, `city`, `lead_days` | 5 suppliers per hotel |
 | `ingredients` | `id` PK, `hotel_id`, `name`, `category`, `unit`, `stock_qty`, `unit_price`, `supplier_id`, `expires_on`, `min_stock` | 60 per hotel |
 | `recipes` | `id` PK, `hotel_id`, `name`, `meal_type`, `course`, `note` | 18 / 16 / 15 recipes per hotel |
@@ -298,9 +304,14 @@ screenshots were not captured because the browser panel was not visible in this 
 ## Known limitations
 
 - **Serverless persistence**: on Vercel (read-only filesystem) SQLite falls back to a per-instance
-  temporary file; writes persist within an instance but not across cold starts or regions. Run on
-  a host with a persistent disk (Docker/VM/Fly with a volume) for real persistence, or swap the
-  storage layer for a hosted database. The Settings page and `/api/health` report the active mode.
+  temporary file; writes persist within an instance but not across cold starts or regions. Login
+  and page rendering work across instances thanks to the signed session cookie (documented above),
+  and the live demo shows each instance's freshly seeded hotel; a plan approval or recorded waste
+  entry is visible only on the instance that handled it. Logout revocation is likewise
+  instance-local in that mode. Run on a host with a persistent disk (Docker/VM/Fly with a volume)
+  for real persistence, or swap the storage layer for a hosted database. The Settings page and
+  `/api/health` report the active mode. Set `FW_SESSION_SECRET` to a private random value for any
+  public deployment.
 - **Demo clock**: `DEMO_TODAY` is fixed at 2026-12-04 so seeded services, forecasts and plans line
   up deterministically; it is not tied to the real date.
 - **Currency**: AED only; other currency symbols in questions are treated as AED and disclosed.

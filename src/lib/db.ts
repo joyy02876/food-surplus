@@ -32,6 +32,10 @@ CREATE TABLE IF NOT EXISTS sessions (
   expires_at INTEGER NOT NULL,
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS session_revocations (
+  token_hash TEXT PRIMARY KEY,
+  revoked_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS suppliers (
   id TEXT PRIMARY KEY,
   hotel_id TEXT NOT NULL,
@@ -217,7 +221,7 @@ export async function resetDemoData(): Promise<void> {
     handle.exec(`
       DELETE FROM recipe_items; DELETE FROM production; DELETE FROM plan_entries;
       DELETE FROM proposals; DELETE FROM agent_logs; DELETE FROM activity;
-      DELETE FROM sessions; DELETE FROM services; DELETE FROM recipes;
+      DELETE FROM sessions; DELETE FROM session_revocations; DELETE FROM services; DELETE FROM recipes;
       DELETE FROM ingredients; DELETE FROM suppliers; DELETE FROM users; DELETE FROM hotels;
     `);
     seedDatabase(handle);

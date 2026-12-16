@@ -4,6 +4,14 @@
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-display: var(--font-fraunces), "Iowan Old Style", Georgia, "Times New Roman", serif;
 
+  --color-navy-950: #0b1828;
+  --color-navy-900: #10233a;
+  --color-navy-800: #16304c;
+  --color-navy-700: #1f4066;
+  --color-navy-600: #2c5885;
+  --color-navy-100: #e3eaf2;
+  --color-navy-50: #f0f4f8;
+
   --color-forest-950: #0a2319;
   --color-forest-900: #0f3024;
   --color-forest-800: #163f30;

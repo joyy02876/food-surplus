@@ -1,172 +1,193 @@
-export type Weekday =
-  | "Monday"
-  | "Tuesday"
-  | "Wednesday"
-  | "Thursday"
-  | "Friday"
-  | "Saturday"
-  | "Sunday";
+import type { MealType } from "./dates";
 
-export type ServiceType = "Dinner";
-export type DishCategory = "Main" | "Side" | "Starter";
-export type FoodCategory = "untouched" | "prepared" | "plate";
-export type SafetyStatus = "pending" | "verified" | "rejected";
+export interface Hotel {
+  id: string;
+  name: string;
+  city: string;
+  rooms: number;
+  scenario_key: string;
+  scenario_title: string;
+  scenario_note: string;
+  daily_budget: number;
+  weekly_budget: number;
+  buffer_pct: number;
+}
 
-export type RequestStatus =
-  | "awaiting_approval"
-  | "awaiting_partner"
-  | "collection_scheduled"
-  | "collected"
-  | "completed"
-  | "declined"
-  | "cancelled";
+export interface UserRow {
+  id: string;
+  hotel_id: string;
+  email: string;
+  name: string;
+  role: string;
+  password_hash: string;
+  password_salt: string;
+}
+
+export interface Supplier {
+  id: string;
+  hotel_id: string;
+  name: string;
+  city: string;
+  lead_days: number;
+}
 
 export interface Ingredient {
   id: string;
+  hotel_id: string;
   name: string;
-  unit: "kg" | "L";
-  unitCost: number;
-  stock: number;
+  category: string;
+  unit: string;
+  stock_qty: number;
+  unit_price: number;
+  supplier_id: string;
+  expires_on: string;
+  min_stock: number;
 }
 
-export interface RecipeLine {
-  ingredientId: string;
-  qty: number;
-}
-
-export interface Dish {
+export interface Recipe {
   id: string;
+  hotel_id: string;
   name: string;
-  category: DishCategory;
-  costPerPortion: number;
-  kgPerPortion: number;
-  recipe: RecipeLine[];
-  habitByWeekday: Record<Weekday, number>;
+  meal_type: MealType;
+  course: string;
+  note: string;
+}
+
+export interface RecipeItem {
+  recipe_id: string;
+  ingredient_id: string;
+  qty: number;
 }
 
 export interface Service {
   id: string;
+  hotel_id: string;
   date: string;
-  weekday: Weekday;
-  serviceType: ServiceType;
-  expectedGuests: number;
-  actualGuests?: number;
-  status: "completed" | "upcoming";
-  prepared: Record<string, number>;
-  consumed?: Record<string, number>;
-  note?: string;
+  meal_type: MealType;
+  expected_guests: number;
+  actual_guests: number | null;
+  status: "closed" | "scheduled";
 }
 
-export interface PrepDecision {
+export interface ProductionRow {
+  id: number;
+  hotel_id: string;
+  service_id: string;
+  date: string;
+  meal_type: MealType;
+  recipe_id: string;
+  guests: number;
+  produced: number;
+  consumed: number;
+  discarded: number;
+  source: "history" | "manual";
+  note: string | null;
+  created_at: string;
+}
+
+export interface PlanEntry {
   id: string;
-  serviceId: string;
-  dishId: string;
-  action: "approved" | "rejected";
-  portions?: number;
-  previousPortions: number;
-  recommendedPortions: number;
-  actor: string;
-  at: string;
-  note?: string;
+  hotel_id: string;
+  date: string;
+  meal_type: MealType;
+  recipe_id: string;
+  guests: number;
+  portions: number;
+  updated_at: string;
+  updated_by: string;
 }
 
-export interface Classification {
-  label: string;
-  confidence: number;
-  simulated: boolean;
-  note: string;
+export type ProposalKind =
+  | "budget_optimization"
+  | "production_adjustment"
+  | "procurement"
+  | "menu_change";
+
+export type ProposalStatus = "pending" | "approved" | "rejected";
+
+export interface ProposalChange {
+  recipeId: string;
+  recipeName: string;
+  fromPortions: number;
+  toPortions: number;
+  reason: string;
 }
 
-export interface SurplusSafety {
-  status: SafetyStatus;
-  verifiedBy?: string;
-  verifiedAt?: string;
-  checks?: string[];
-  note?: string;
-}
-
-export interface SurplusRecord {
-  id: string;
-  serviceId: string;
-  dishId: string;
-  dishName: string;
-  category: FoodCategory;
-  qtyKg: number;
-  preparedAt: string;
-  storage: string;
-  tempChecked: boolean;
-  classification: Classification;
-  confirmedBy: string;
-  createdAt: string;
-  safety: SurplusSafety;
-  outcome?: "internal_use" | "requested" | "composted";
-  requestId?: string;
-}
-
-export interface Partner {
-  id: string;
+export interface ProcurementItem {
+  ingredientId: string;
   name: string;
-  area: string;
-  accepts: DishCategory[];
-  note: string;
-  demo: true;
+  unit: string;
+  qty: number;
+  unitPrice: number;
+  cost: number;
+  supplier: string;
 }
 
-export interface RequestEvent {
+export type ProposalPayload =
+  | {
+      date: string;
+      mealType: MealType;
+      guests: number;
+      guestCount?: number;
+      budget: number;
+      originalCost: number;
+      optimizedCost: number;
+      savings: number;
+      changes: ProposalChange[];
+      notes: string[];
+    }
+  | {
+      date: string;
+      mealType: MealType;
+      changes: ProposalChange[];
+    }
+  | {
+      date: string;
+      horizonDays: number;
+      items: ProcurementItem[];
+      total: number;
+    };
+
+export interface Proposal {
+  id: string;
+  hotel_id: string;
+  kind: ProposalKind;
+  title: string;
+  summary: string;
+  why: string;
+  payload: string;
+  original_cost: number | null;
+  optimized_cost: number | null;
+  savings: number | null;
+  status: ProposalStatus;
+  created_at: string;
+  decided_at: string | null;
+  decided_by: string | null;
+  decision_note: string | null;
+}
+
+export interface AgentLog {
+  id: string;
+  hotel_id: string;
+  user_id: string;
+  question: string;
+  tools: string;
+  answer: string;
+  mode: string;
+  created_at: string;
+}
+
+export interface ActivityRow {
+  id: string;
+  hotel_id: string;
   at: string;
-  actor: "manager" | "partner" | "staff" | "agent";
+  kind: string;
   text: string;
 }
 
-export interface RedistributionRequest {
-  id: string;
-  code: string;
-  surplusRecordId: string;
-  partnerId: string;
-  dishName: string;
-  dishCategory: DishCategory;
-  qtyKg: number;
-  pickupLocation: string;
-  window: string;
-  status: RequestStatus;
-  createdBy: string;
-  createdAt: string;
-  updatedAt: string;
-  note?: string;
-  events: RequestEvent[];
-}
-
-export interface Activity {
-  id: string;
-  at: string;
-  kind: "agent" | "approval" | "surplus" | "safety" | "request" | "partner" | "learning";
-  text: string;
-}
-
-export interface Business {
-  name: string;
-  group: string;
-  location: string;
-  manager: string;
-  chef: string;
-  staff: string[];
-  currency: "AED";
-}
-
-export interface DB {
-  meta: {
-    seededAt: string;
-    sessionStartedAt: string;
-    version: number;
-  };
-  business: Business;
-  dishes: Dish[];
-  ingredients: Ingredient[];
-  services: Service[];
-  todayServiceId: string;
-  decisions: PrepDecision[];
-  surplusRecords: SurplusRecord[];
-  partners: Partner[];
-  requests: RedistributionRequest[];
-  activity: Activity[];
+export interface SessionRow {
+  token_hash: string;
+  user_id: string;
+  expires_at: number;
+  created_at: string;
 }

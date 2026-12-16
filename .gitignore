@@ -40,7 +40,9 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# local demo data store (regenerated on first request)
+# local SQLite database (regenerated and re-seeded on first request)
+/data/foodwise.db
+/data/foodwise.db-*
 /data/db.json
 /data/db.json.tmp*
 /data/.db-*.json

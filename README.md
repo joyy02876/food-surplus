@@ -1,150 +1,443 @@
-# FoodWise
+# FoodWise AI — Hotel Food Efficiency Platform
 
-**Prepare smarter. Waste less.**
+A multi-tenant hotel food-efficiency workspace built for the **Dubai AI Agent Competition**:
+demand forecasting, meal planning, inventory and procurement, waste intelligence, budget-aware
+menu optimization and an AI assistant that works through audited server-side tools — with a
+manager approving every change before it touches a plan.
 
-FoodWise is an AI food-surplus agent for hotel kitchens, built as a working prototype for the
-Dubai AI Agent Competition (طَبّق في دبي). It connects demand prediction, preparation planning,
-surplus capture, human safety verification and redistribution coordination into one traceable
-workflow — with a human approving every consequential action.
-
-The demo follows one Friday dinner at **Marina View Hotel**, a fictional Dubai property. Every
-business, partner and person in the app is invented and clearly labeled as demo data.
+Three fictional hotels run side by side in one deployment, each with its own login, menus, recipes,
+ingredients, suppliers, 30 days of service history, budgets, forecasts and AI context. All data is
+deterministic sample data, clearly labelled in the UI. Currency: AED. The demo date is fixed at
+**Friday 4 December 2026** (`DEMO_TODAY`) so the numbers are reproducible.
 
 ---
 
-## Three headline capabilities
+## Demo accounts
 
-1. **What-If Kitchen Simulator** (`/app/predict#simulator`) — move tonight's attendance from 220 to
-   280 and watch recommended portions, ingredient requirements and estimated cost recompute live,
-   with per-dish reasoning and a baseline comparison.
-2. **Waste Memory** (`/app/memory`) — recurring surplus is detected from stored service history, not
-   a single photo. Example: "This is the third Friday this month that saffron rice produced excess
-   portions," with the evidence rows behind each pattern.
-3. **Two-sided workflow** (`/app` ↔ `/partner`) — the hotel dashboard and the partner portal share
-   one dataset. Approve a request on the hotel side, then accept, collect and complete it on the
-   partner side.
+| Hotel | Scenario | Manager | Email | Password |
+| --- | --- | --- | --- | --- |
+| **Al Noor Grand Hotel** (Dubai, 320 rooms) | Repeated breakfast overproduction (pancakes & eggs) | Layla Mansour, F&B Manager | `manager@alnoor.foodwise.demo` | `alnoor-demo` |
+| **Marina Pearl Resort** (Dubai, 180 rooms) | Fluctuating occupancy between weekdays and weekends | Omar Haddad, Operations Manager | `manager@marina.foodwise.demo` | `marina-demo` |
+| **Desert Bloom Retreat** (Al Ain, 90 rooms) | Tight food budget, price pressure, inventory constraints | Noura Al Suwaidi, General Manager | `manager@desert.foodwise.demo` | `desert-demo` |
 
-Plus: a deterministic agent console (`/app`), safety-gated surplus intake (`/app/surplus`), and a
-transparent impact report (`/app/analytics`).
+The login page lets you enter any of the three workspaces with one click. Each account only ever
+sees its own hotel.
+
+---
+
+## What is implemented
+
+Sidebar (exactly): **Overview · Forecasting · Meal Planning · Inventory · Waste Intelligence ·
+AI Assistant · Reports · Settings**. The signed-in hotel is always visible in the sidebar.
+
+- **Overview** — today's expected guests, planned portions and cost, daily budget, forecasted
+  production, expected surplus, estimated waste cost, planned vs actual expenditure and food
+  efficiency, plus weekly consumption and waste trend charts, budget vs expenditure chart, meal
+  performance, ingredient alerts and rule-based AI recommendations. Every number is computed live
+  from the database for the signed-in hotel.
+- **Forecasting** — transparent weighted algorithm per meal service: recency weights over the last
+  10 closed services, weekday factor when at least 2 same-weekday services exist (blended 60/40),
+  guest-count estimate or override, configurable safety buffer, recommended production =
+  `ceil5(forecast consumption × (1 + buffer))`. Shows forecast portions, recommended production,
+  expected surplus, historical comparison, confidence, data quality, reasons, dish-level table and
+  a clear "not enough history" state instead of invented numbers.
+- **Meal Planning** — Breakfast / Lunch / Dinner for today and the next three days: edit guest
+  count and portions per dish, see cost per portion, line costs, service total, cost per guest,
+  share of daily budget and aggregated ingredient requirements before saving. Below it sits the
+  **budget-aware menu optimizer** and the proposals panel. Legacy forecast-based "Produce" button
+  drafts a production-adjustment proposal.
+- **Inventory** — ingredient register (name, category, stock, reorder point, unit price, supplier,
+  lead time, expiry, required quantity for the next 4 days, shortage, purchase quantity/cost,
+  status), expiry alerts (≤ 3 days), stock health summary, supplier-grouped procurement plan and
+  a "create procurement list" action. Expired stock is excluded from usable cover; ingredients
+  with sufficient stock are never purchased.
+- **Waste Intelligence** — 7/14/30-day analysis: portions produced, surplus, discarded, usable
+  surplus, food efficiency, wasted-food cost, preventable waste, category chart, recurring
+  patterns, highest-waste dishes, recommended production adjustments, historical comparison, and a
+  form to record actual service data (produced / consumed / discarded), labelled manual entries.
+  Surplus = produced − consumed; usable surplus and discarded waste are reported separately.
+- **AI Assistant** — natural-language questions answered through exactly eight server-side tools;
+  deterministic fallback engine when no AI key is configured (clearly labelled), or live model
+  routing when a key is present, with automatic fallback if the provider is unavailable. Tool
+  trace under each answer, clarification questions on ambiguous input, one-click example
+  questions, per-property history.
+- **Reports** — daily food performance, weekly food waste, monthly expenditure, ingredient usage,
+  budget performance, food efficiency trend chart, proposal & approval history, AI assistant
+  history and audit trail; CSV export for each report.
+- **Settings** — daily/weekly budget and forecast safety buffer (scoped to the signed-in hotel),
+  signed-in property card, demo accounts, live data counts, storage & persistence status, AI mode
+  and guardrails, sign out, reset demo data.
+- **Human-in-the-loop approval** — menu changes, production adjustments, procurement lists and
+  budget optimizations are only ever drafted as proposals. Each proposal shows what changes, why,
+  financial impact, operational impact and supporting calculation detail, with **Approve / Edit /
+  Reject**. Only an explicit manager action mutates the plan; the decision, decider, timestamp and
+  note are recorded. No supplier ordering, payment or autonomous purchasing exists anywhere.
+
+---
+
+## Architecture
+
+- **Next.js 16 App Router** (React 19, TypeScript, Tailwind CSS v4, Recharts, lucide-react). No
+  external database or cloud dependency is required.
+- **SQLite via Node's built-in `node:sqlite`** (`DatabaseSync`), accessed only from server code.
+- **Server-side sessions**: passwords hashed with `scrypt` + per-user 16-byte salt and compared
+  with `timingSafeEqual`; session tokens are 32 random bytes, stored only as SHA-256 hashes in
+  `sessions`, sent as an `httpOnly`, `SameSite=Lax` cookie (adds `Secure` behind HTTPS). Tenant
+  scope is always derived from the session record — never from a URL or request parameter.
+- **Single source of truth for numbers**: all figures come from synchronous engine modules over
+  the database; UI pages are server components that call the same engines the API routes use.
+
+```
+src/lib/
+  db.ts              connection, schema, seed-if-empty, reset, storage location helpers
+  seed.ts            deterministic 3-hotel seed (hotels, users, suppliers, ingredients,
+                     recipes, 30 closed days + scheduled services, plan entries, history)
+  auth.ts            scrypt hashing, sessions, cookies, requireApiUser / requirePageUser
+  dates.ts           demo date, ISO date helpers, meal types
+  costing.ts         recipe cost roll-up from ingredient prices, ingredient needs, rounding
+  forecast.ts        weighted demand forecast per service and per dish
+  inventory.ts       requirements vs usable stock, expiry, shortages, procurement plan
+  waste.ts           waste/surplus analysis, patterns, category breakdown, manual records
+  optimizer.ts       budget-aware menu optimization with service floors
+  overview.ts        dashboard aggregates
+  recommendations.ts rule-based recommendations
+  reports.ts         daily / weekly / monthly / usage / budget / efficiency / history report data
+  proposals.ts       proposal drafting, editing, approval, rejection, plan application
+  agent.ts           8 tool definitions, deterministic router, live model loop, logging
+  proposal-view.ts   payload -> display model for proposal cards
+  api.ts, client.ts  request validation / JSON response helpers (server / browser)
+src/app/
+  login/             sign-in page
+  app/               authenticated workspace: layout + 8 sidebar pages
+  api/               login, logout, forecast, optimize, plan, proposals, waste, agent,
+                     settings, export, health
+src/components/      shell, charts, plan editor, optimizer panel, proposal card, waste form,
+                     assistant chat, settings form, login form, UI primitives
+scripts/             acceptance.mjs, engine-checks.mts, ai-fallback-check.mjs
+```
+
+Legacy paths from the earlier single-hotel prototype (`/app/predict`, `/app/surplus`,
+`/app/redistribution`, `/app/analytics`, `/app/memory`, `/partner`) redirect to `/app` or `/login`.
+
+### Persistence model
+
+At startup `getDb()` chooses, in order: `data/foodwise.db` (default, inside the project) →
+`os.tmpdir()/foodwise-demo.db` when the workspace filesystem is read-only → `:memory:`. On a normal
+machine, Docker container or VM with a disk, data persists across restarts. On serverless hosting
+with a read-only filesystem the database falls back to a per-instance temporary file, so data
+persists across refreshes handled by the same instance but not across cold starts or instances —
+the Settings page states this explicitly for whichever mode is active. The schema and engine are
+isolated in `src/lib/db.ts`, so a hosted database can replace SQLite without touching the engines.
+
+---
+
+## Database structure
+
+| Table | Key columns | Purpose |
+| --- | --- | --- |
+| `hotels` | `id` PK, `name`, `city`, `rooms`, `scenario_*`, `daily_budget`, `weekly_budget`, `buffer_pct` | Tenants and their financial/forecast settings |
+| `users` | `id` PK, `hotel_id`, `email` UNIQUE, `name`, `role`, `password_hash`, `password_salt` | Managers; scrypt hash (128 hex) + 16-byte salt |
+| `sessions` | `token_hash` PK (SHA-256 hex), `user_id`, `expires_at`, `created_at` | Server-side sessions (7-day TTL) |
+| `suppliers` | `id` PK, `hotel_id`, `name`, `city`, `lead_days` | 5 suppliers per hotel |
+| `ingredients` | `id` PK, `hotel_id`, `name`, `category`, `unit`, `stock_qty`, `unit_price`, `supplier_id`, `expires_on`, `min_stock` | 60 per hotel |
+| `recipes` | `id` PK, `hotel_id`, `name`, `meal_type`, `course`, `note` | 18 / 16 / 15 recipes per hotel |
+| `recipe_items` | (`recipe_id`, `ingredient_id`) PK, `qty` | Recipe → ingredient bill of materials (cost roll-up) |
+| `services` | `id` PK, `hotel_id`, `date`, `meal_type`, `expected_guests`, `actual_guests`, `status` | One row per meal service; `closed` history + `scheduled` future |
+| `production` | `id` PK, `hotel_id`, `service_id`, `date`, `meal_type`, `recipe_id`, `guests`, `produced`, `consumed`, `discarded`, `source`, `note`, `created_at` | Per-dish service records (`seed` history or `manual` entries) |
+| `plan_entries` | `id` PK, `hotel_id`, `date`, `meal_type`, `recipe_id`, `guests`, `portions`, `updated_at`, `updated_by` | Saved meal plans for scheduled services |
+| `proposals` | `id` PK, `hotel_id`, `kind`, `title`, `summary`, `why`, `payload` JSON, `original_cost`, `optimized_cost`, `savings`, `status`, `created_at`, `decided_at`, `decided_by`, `decision_note` | Human-approval queue and decision record |
+| `agent_logs` | `id` PK, `hotel_id`, `user_id`, `question`, `tools` JSON, `answer`, `mode`, `created_at` | Per-property assistant history |
+| `activity` | `id` PK, `hotel_id`, `at`, `kind`, `text` | Audit trail shown in Reports |
+
+Every hotel-owned row carries `hotel_id`; all queries filter by the session's hotel id, and
+cross-tenant ids return 404/400. Indexes exist on `production(hotel_id, date)`,
+`plan_entries(hotel_id, date)` and `proposals(hotel_id)`.
+
+Seed consistency: 30 closed days per hotel (2026-11-04 → 2026-12-03) plus scheduled services for
+2026-12-04 → 2026-12-07 and saved plans for the following three days; every record satisfies
+`consumed ≤ produced`, `surplus = produced − consumed`, `discarded ≤ surplus`; costs are always
+computed from recipe bills of materials and current ingredient unit prices; budgets are set per
+hotel and all expenditure figures come from those real recipe costs.
+
+---
+
+## Forecasting, waste and optimization logic
+
+- **Forecast** (`forecast.ts`): the last 10 closed services before the target date are weighted
+  `max(0.55, 1 − 0.06·i)` (newest = 1.00, oldest = 0.55) to get a base consumption rate per guest;
+  when at least 2 services on the same weekday exist, the weekday rate is blended 60/40 with the
+  recency-weighted rate (otherwise the factor is 1.00 and the reason is stated). Guests come from
+  the request or from same-weekday history. Forecast consumption = guests × rate;
+  `recommendedProduction = ceil5(consumption × (1 + buffer))`; expected surplus = recommended −
+  forecast consumption. Fewer than 2 closed services → no number is recommended and the warning
+  explains why. Confidence reflects sample size and weekday matching.
+- **Waste** (`waste.ts`): surplus is not waste. Surplus = produced − consumed; waste % = discarded ÷
+  produced (the manual record form computes it from the discarded quantity as well); usable surplus
+  = surplus − discarded; costs = portions × recipe cost per portion. Preventable waste, recurring
+  patterns (repeated high-surplus dishes across services), category shares and week-over-week
+  comparisons are all derived from stored `production` rows.
+- **Inventory** (`inventory.ts`): required quantities roll up the saved plans (or the forecast
+  recommendation when no plan exists) over the next 4 days; usable stock excludes expired stock;
+  `shortage = max(0, required − usable)`; purchase quantities round up to pack-friendly units and
+  are priced from the ingredient register; an item is only purchased when usable stock is
+  insufficient, and expired stock always triggers a full replacement purchase. Expiring (≤ 3 days)
+  and low-stock alerts are reported separately.
+- **Budget-aware optimization** (`optimizer.ts`): baseline = saved plan scaled to the requested
+  guest count (or forecast recommendations when nothing is saved); original cost = Σ portions ×
+  recipe cost per portion. Service floor per dish = `floor5(guests × historicalRate × 0.85)` (never
+  above the baseline, because the optimizer only cuts). If over budget: (1) right-size overestimated
+  production down to `max(floor, forecast recommendation + buffer)`; (2) substitute expensive dishes
+  with a cheaper same-course recipe from the hotel's menu (at least 3% cheaper, capacity capped at
+  +50% of the alternative's forecast target, portions conserved); (3) trim optional Side/Dessert
+  portions above their floors. If the budget still cannot be met it returns `meetsBudget: false`,
+  `remainingOver` and leaves floors untouched. The optimizer is pure simulation: it never writes to
+  the database; the UI can turn the result into a proposal for approval.
+
+---
+
+## AI agent: tools and behaviour
+
+Exactly eight tools, every one scoped to the signed-in user's hotel id from the session:
+
+| Tool | What it returns |
+| --- | --- |
+| `get_hotel_overview` | Expected guests, planned portions/cost, daily budget, waste estimate, alerts, recommendations |
+| `forecast_meal_demand` | Weighted forecast + recommended production for a meal/date, with reasons, confidence, history |
+| `calculate_food_surplus` | Surplus/waste over the N most recent closed days: produced, consumed, discarded, costs, patterns |
+| `analyze_inventory` | Requirements vs usable stock, shortages, purchase list with costs/suppliers, expiry alerts |
+| `calculate_meal_cost` | Real meal cost from current ingredient prices and the saved plan (or forecast), per guest |
+| `optimize_menu_budget` | Runs the budget optimizer and drafts a pending proposal (never applies it) |
+| `generate_recommendations` | Rule-based recommendations grounded in this hotel's waste, budget, forecast and stock |
+| `get_historical_performance` | Efficiency, waste %, expenditure, per-meal performance for the last N days vs previous N |
+
+- **Routing**: when `AI_API_KEY` (or `OPENAI_API_KEY`) is set on the server, the question plus tool
+  definitions go to the model at `AI_BASE_URL` (default `https://api.openai.com/v1`) using
+  `AI_MODEL` (default `gpt-4o-mini`); the model can only act by emitting tool calls, which run on
+  the server. Without a key, a deterministic planner selects among the same tools and says so in
+  the UI and in a caveat on every answer. If the provider errors or times out, the deterministic
+  engine answers and the caveat names the failure.
+- **Guardrails**: max 4 tool steps per question, 20-second timeout, no tool can write to a plan,
+  stock level or supplier order — `optimize_menu_budget` only drafts a proposal. Ambiguous or
+  incomplete questions ("How much food should we prepare?", "Optimize the menu for guests") return
+  a clarifying question with zero tool calls. Questions over 1,000 characters or blank are
+  rejected with HTTP 400. Keys stay in server environment variables and are never included in HTML,
+  JSON responses or client bundles.
+- **Honesty**: answers quote the engine outputs; the deterministic engine never invents prices,
+  stock, guest counts, waste percentages or savings. Non-AED currency in a question is disclosed
+  as being treated as AED.
+
+---
+
+## Acceptance tests and results
+
+Three runnable scripts live in `scripts/`:
+
+| Script | What it covers | Result |
+| --- | --- | --- |
+| `node scripts/acceptance.mjs main` then (after a server restart) `node scripts/acceptance.mjs persist` | 10 acceptance tests over real HTTP + SQLite inspection: isolation, forecasting, waste, inventory, optimizer, agent routing, clarification, approval gating, persistence, error handling, plus page/UI rendering | **153 + 8 checks passed, 0 failed** |
+| `npx -y tsx@4 scripts/engine-checks.mts` | Engine-level checks on a throwaway DB copy: expired-stock exclusion, insufficient-data behaviour, weekday skip disclosure, optimizer invariants over a 216-case grid (3 hotels × 3 meals × 2 dates × 3 guest counts × 4 budgets) | **18 checks passed, 0 failed; 216/216 grid cases consistent** |
+| `node scripts/ai-fallback-check.mjs` (app started with a key pointing at a dead endpoint) | Live-AI-configured mode with unreachable provider falls back to the deterministic engine with a caveat; key never leaks | **9 checks passed, 0 failed** |
+
+How the ten acceptance tests were exercised (all executed for real, not simulated):
+
+1. **Hotel isolation** — Marina's procurement proposal returns 404 for Al Noor and cannot be
+   approved/rejected by Al Noor; Al Noor cannot save Marina's recipe into a plan; forged
+   `?hotelId=`/`?hotel=` parameters leave forecasts and dashboards unchanged; each hotel's HTML
+   shows only its own name; DB shows hashed passwords (128-hex scrypt + 32-hex salt), SHA-256
+   session hashes, per-hotel row counts and no cross-hotel recipe items.
+2. **Demand prediction** — Al Noor Sat 5 Dec breakfast: 271 guests, 747 forecast portions, 795
+   recommended (`ceil5(747 × 1.06)`), 48 expected surplus, weekday factor 1.01, confidence 95,
+   every dish obeys the same formula; `guests=400` and `buffer=0.12` overrides hold; invalid
+   meal/buffer/date return 400.
+3. **Waste calculation** — recording 120 produced / 96 consumed / 12 discarded for pancakes
+   returns surplus 24, surplus 20%, waste 10%, costs 76.08 / 38.04 (× 3.17 per portion), persists
+   one manual `production` row and updates on re-record; consumed > produced, discarded > surplus,
+   zero, negative, non-numeric, wrong-meal and cross-hotel recipes are rejected with 400.
+4. **Inventory accounting** — 60 ingredients analysed; items with sufficient usable stock are
+   never purchased; shortages net usable stock; expiry within 3 days flagged; on a DB copy, an
+   expired item shows `usableStockQty: 0`, `status: "expired"` and triggers a full replacement
+   purchase.
+5. **Budget optimization** — Desert Bloom 80 guests at AED 900: 908.00 → 785.80 (saves 122.20,
+   meets budget); Al Noor 180 guests at AED 1,800: 2,157.65 → 1,744.20 (saves 413.45, meets);
+   Al Noor at AED 250: 2,157.65 → 1,518.90, still 1,268.90 over, floors untouched; generous budget
+   returns "already within" with no changes and no proposal; every cost equals Σ portions × cost
+   per portion and savings/overage flags are consistent in all 216 grid cases.
+6. **Agent invokes the right tool** — the seven example questions plus a meal-cost and a
+   recommendations question route to `forecast_meal_demand`, `calculate_food_surplus`,
+   `analyze_inventory`, `get_hotel_overview`, `calculate_meal_cost`, `generate_recommendations`,
+   `get_historical_performance`; the optimize question calls `optimize_menu_budget`, drafts one
+   pending proposal (deduplicated on repeat), leaves the saved plan unchanged and quotes the
+   optimizer's exact figures (2,157.65 / 1,744.20 / 413.45).
+7. **Ambiguity** — "How much food should we prepare?", "Optimize the menu for guests",
+   "Optimize dinner for 120 guests" (no budget) and an unrelated question return clarifying
+   questions with zero tool calls; blank or >1,000-character questions return 400.
+8. **Approval gating** — drafting does not change the plan; editing a portion below its floor is
+   rejected for pancakes (120 → 50 "cannot go below the service floor of 90 portions" in that
+   run); a valid edit recalculates cost and stays pending; approval applies exactly the proposed
+   portions, updates the plan's guest count, records decider/note/time, and is then immutable;
+   cross-tenant approval is rejected; rejection is recorded and blocks later approval; a
+   production adjustment only applies after approval.
+9. **Persistence** — after killing and restarting the dev server, the same session cookie still
+   works, the approved plan portions and decision record are read from the restarted process and
+   physically present in `data/foodwise.db`, and the assistant answers from the persisted data.
+10. **Error handling** — ten invalid plan payloads, five invalid proposal calls, four invalid
+    settings payloads, invalid optimizer inputs, unknown export type, bad forecast inputs, bad
+    waste inputs, logout invalidation and malformed JSON all return clean 400/401 responses (no
+    500s); CSV exports work for all six report types; settings save and are reflected across the
+    workspace, then restored.
+
+Additionally, the UI was driven in a real browser (in-app Chromium): sign-in, all eight pages at
+1440×900 with no horizontal overflow, five rendered charts (3 on Overview, 1 on Waste, 1 on
+Reports), the assistant sample-question flow (answer + tool trace + fallback badge), and the
+optimizer flow (run with 180 guests / AED 1,200 → "Still above budget, saves 272.85, floors kept"
+→ Send to approval → Approve & apply → card marked Approved, pending count 2 → 1). Visual
+screenshots were not captured because the browser panel was not visible in this session.
+
+---
+
+## Known limitations
+
+- **Serverless persistence**: on Vercel (read-only filesystem) SQLite falls back to a per-instance
+  temporary file; writes persist within an instance but not across cold starts or regions. Run on
+  a host with a persistent disk (Docker/VM/Fly with a volume) for real persistence, or swap the
+  storage layer for a hosted database. The Settings page and `/api/health` report the active mode.
+- **Demo clock**: `DEMO_TODAY` is fixed at 2026-12-04 so seeded services, forecasts and plans line
+  up deterministically; it is not tied to the real date.
+- **Currency**: AED only; other currency symbols in questions are treated as AED and disclosed.
+- **Deterministic agent**: without an API key the assistant is a rule-based planner over the eight
+  tools (great for demos and verifiable), not free-form reasoning; live model quality depends on
+  the configured provider.
+- **Live AI path** was verified against a configured-but-unreachable endpoint (fallback), not
+  against a real provider key.
+- **Forecast model**: recency-weighted historical averages with weekday blending — no seasonality,
+  holidays or event calendar; dishes without history are excluded rather than guessed.
+- **Optimizer**: single-service scope, heuristics (right-size, same-course substitution, optional
+  trimming) rather than a global MILP; it only reduces/swaps within the existing menu and never
+  adds new recipes.
+- **Sequential ids/seeding** are deterministic per hotel; resetting demo data signs everyone out.
+- No supplier delivery, invoicing or payment integration — procurement is a recorded purchase list
+  only, by design.
 
 ---
 
 ## Run locally
 
+Requirements: Node.js ≥ 22.5 (uses the built-in `node:sqlite`; tested on Node 24.22 on Apple
+Silicon). No environment variables are needed for the full demo.
+
 ```bash
 npm install
-npm run dev
+npm run dev            # http://localhost:3000
 ```
 
-Open http://localhost:3000.
-
-Requirements: Node.js 20+ (developed on Node 24). No API keys, accounts, database or external
-services are required. All data is local.
-
-Useful routes:
-
-| Route | Purpose |
-| --- | --- |
-| `/` | Landing page |
-| `/app` | Hotel dashboard (overview, briefing, agent console) |
-| `/app/predict` | Predictions, plan approval, What-If simulator |
-| `/app/memory` | Recurring waste patterns with evidence |
-| `/app/surplus` | Surplus intake, safety verification, request creation |
-| `/app/redistribution` | Manager-side coordination queue |
-| `/app/analytics` | Impact score, charts, transparency legend |
-| `/partner` | Separate redistribution-partner portal (same data) |
-
-The **Reset demo** control in the dashboard sidebar restores the seed scenario. You can also call
-`POST /api/reset` directly. Delete `data/db.json` to regenerate it on the next request.
-
-### Demo script (about 2 minutes)
-
-1. `/app` — read the daily briefing: 220 guests, overproduction risk in saffron rice, and the
-   "third Friday in a row" memory signal.
-2. `/app/predict` — approve the plan; then drag the simulator from 220 to 280 guests.
-3. `/app/surplus` — record surplus (photo step is optional), confirm the measured weight.
-4. Try to prepare a request before safety verification — FoodWise blocks it.
-5. Complete the safety checklist as a qualified person, then prepare the request.
-6. `/app/redistribution` — approve the request as the manager.
-7. `/partner` — accept, confirm collection, mark completed.
-8. `/app/analytics` — the recorded outcome updates the impact figures.
-
----
-
-## What is real, estimated and simulated
-
-The prototype never presents simulated output as measured fact.
-
-- **Measured** — weights, consumed portions and safety checklist entries entered by staff.
-- **Estimated** — forecasts, avoided cost, ingredient needs and the impact score. These come from
-  deterministic formulas over the stored history, not from a language model.
-- **Simulated** — the photo "vision" step (a stable hash suggests a dish at 76–92% confidence; it
-  never estimates weight) and the agent's reasoning/tool trace. Both are labeled in the UI.
-- **Fictional** — all businesses, partners, staff and the scenario itself. No real organisation is
-  contacted, and the app does not use logos or claims from real entities.
-
-Responsible-AI rules enforced by the implementation:
-
-- AI never certifies food safety; a named human signs a four-point checklist first.
-- Redistribution requests cannot be created until safety is verified.
-- Preparation plans and requests require explicit manager approval.
-- Status changes follow a fixed state machine with event history.
-- Quantities, money and statuses are computed deterministically; reasoning text is separate.
-
----
-
-## Stack
-
-- Next.js 16 (App Router, TypeScript, `src/` directory) + React 19
-- Tailwind CSS v4 with design tokens in `src/app/globals.css`
-- Recharts for charts, lucide-react for icons
-- File-based JSON store at `data/db.json` with atomic writes and a serialized write queue
-  (`src/lib/store.ts`)
-
-Key modules:
-
-- `src/lib/forecast.ts` — weighted comparable-service forecasting (weekday ×2, recency decay, 6%
-  buffer, rounded to 5 portions)
-- `src/lib/memory.ts` — consecutive-week surplus pattern detection
-- `src/lib/impact.ts` — deterministic impact score and weekly aggregates
-- `src/lib/agent.ts` — deterministic intent routing with simulated tool trace
-- `src/app/api/*` — reset, plans, surplus, verification, requests and agent endpoints
-
----
-
-## Deployment notes
-
-The prototype is a single deployable Next.js app, but the JSON store writes to the local filesystem.
-Choose a host with a persistent disk:
-
-- **Render / Railway / Fly.io** with a mounted volume at `data/` — works as-is and persists across
-  restarts.
-- **Vercel** — builds and runs as-is. Because the filesystem is read-only, `src/lib/store.ts` falls
-  back to an in-memory store per serverless instance, so the demo works but data is not shared or
-  persistent between instances. Do not present it as durable.
-- For production, replace `src/lib/store.ts` with a real database (e.g., Postgres) — the rest of the
-  app only depends on its `readDB` / `mutateDB` interface.
+Production build:
 
 ```bash
 npm run build
-npm start
+npm run start          # serves the production build on PORT (default 3000)
 ```
+
+The database file is created and seeded automatically on first request at `data/foodwise.db`.
+Delete it (or use Settings → Reset demo data) to start from fresh sample data.
+
+Optional AI configuration (server-side environment variables only):
+
+```bash
+AI_API_KEY=...              # or OPENAI_API_KEY
+AI_BASE_URL=https://api.openai.com/v1   # any OpenAI-compatible endpoint
+AI_MODEL=gpt-4o-mini
+```
+
+Without a key the assistant runs the deterministic tool engine and labels every answer as such.
+
+### Re-running the acceptance suite
+
+```bash
+PORT=3100 npm run dev &
+# reset demo data, then run the main phase (tests 1–8, 10 + UI)
+node scripts/acceptance.mjs main
+# restart the dev server, then run the persistence phase (test 9)
+node scripts/acceptance.mjs persist
+# engine-level checks (works on a copy, safe to run any time)
+npx -y tsx@4 scripts/engine-checks.mts
+# optional: live-AI fallback (dead endpoint)
+npm run build && AI_API_KEY=sk-test-invalid npx next start -p 3101 &
+BASE=http://localhost:3101 node scripts/ai-fallback-check.mjs
+```
+
+`scripts/acceptance.mjs` defaults to `BASE=http://localhost:3100` and expects freshly reset demo
+data; `persist` reuses the session cookie saved by `main` in `/tmp/fw_state.json`.
 
 ---
 
-## Verification status
+## Deployment
 
-Verified in this build:
+### Vercel (current live demo)
 
-- `npm run build` passes (TypeScript + production build).
-- All pages return 200; rendering and navigation checked in the in-app browser with no console
-  errors.
-- Full workflow exercised over HTTP against the dev server: plan approval → surplus record →
-  request blocked before safety verification → checklist verification → request creation →
-  manager approval → partner accept → collect → complete, with the record visible on both sides.
-- Simulated photo analysis, the agent endpoint and the reset endpoint were exercised directly.
+The app deploys as-is (no configuration needed) with the CLI:
 
-Not verified: pointer-level browser interaction (clicks, slider drag) in a visible Browser surface —
-the automation surface was hidden during testing. The corresponding client components are
-type-checked and their server calls were tested, but run the demo script once by hand before
-presenting.
+```bash
+npx -y vercel@64.7.0 deploy --yes           # preview/aligned deployment
+npx -y vercel@64.7.0 deploy --temporary --yes   # anonymous temporary deployment
+```
+
+On Vercel the filesystem is read-only, so `getDb()` falls back to `os.tmpdir()`, and `/api/health`
+reports `storage: "temp-file"` (or `"memory"`) and `persistent: false`. Demo flows work within an
+instance; a cold start or another region reseeds. For a persistent public deployment choose one of:
+
+- **Docker on a VM / Fly.io / Render with a volume** — the included `Dockerfile` builds and runs
+  the app; mount a volume at `/app/data` (see `fly.toml`) so `data/foodwise.db` survives restarts.
+- **Vercel + hosted database** — replace the storage module in `src/lib/db.ts` with a hosted SQLite
+  (e.g. Turso) or Postgres client; engines only need a synchronous `prepare/all/get/run`-style
+  facade.
+- Set AI environment variables in the host's dashboard (never in the repo).
+
+### Docker
+
+```bash
+docker build -t foodwise-ai .
+docker run -p 3000:3000 -v foodwise_data:/app/data foodwise-ai
+```
+
+`/api/health` returns `persistent: true, storage: "local-file"` when `/app/data` is writable.
+
+---
+
+## Suggested demo scenario (about 5 minutes)
+
+1. **Sign in as Al Noor Grand Hotel** (`manager@alnoor.foodwise.demo` / `alnoor-demo`). The
+   Overview shows today's picture on clean demo data: **754** guests expected across three
+   services (Breakfast 290 · Lunch 191 · Dinner 273), **2,610** planned portions (AED 11,701
+   planned) against a daily budget of AED 11,050 — **5.9% over budget** — forecast production
+   2,225, expected surplus 130 (5.9%), estimated waste cost AED 238, weekly consumption and
+   waste trend charts, budget-vs-expenditure bars and rule-based recommendations.
+2. **Forecasting** → Sat 5 Dec, Breakfast: 271 expected guests, 747 forecast portions, **795**
+   recommended (747 × 1.06, rounded up to 5s), expected surplus 48, confidence 95. Expand "How
+   this number was built" to show recency weights, the 1.01 Saturday factor and the historical
+   comparison.
+3. **Waste Intelligence** → 7 days (last closed: Fri 27 Nov → Thu 3 Dec): 16,115 produced,
+   3,369 surplus (20.9%), 2,675 discarded (16.6% waste rate), usable surplus 694 portions worth
+   AED 3,160, wasted-food cost AED 10,925.54, food efficiency 79.1%. Breakfast is the worst
+   service (27.9% surplus, 23.6% waste rate); Pancakes with maple syrup (29.5% waste rate) and
+   Farmhouse scrambled eggs (26.9%) lead the dish table. Show usable surplus vs discarded and
+   record a manual service line if you like.
+4. **Inventory** → 4 shortfalls across 2 suppliers totalling AED 1,890.33 (Eggs and Chicken
+   breast from Al Safa Dairy; Bananas and Garlic from Emirates Farm Direct), expiring alerts
+   (Strawberries in 1 day, Milk in 2 days — both covered by existing stock so no purchase is
+   recommended), the 60-ingredient register with "excluded: expired" logic and the
+   supplier-grouped procurement plan; create a procurement list proposal and reject it to show
+   the decision record.
+5. **Meal Planning** → 5 Dec, Breakfast, run the **budget optimizer** for **180 guests, AED 1,800**
+   budget: 2,157.65 → **1,744.20** (saves 413.45, meets budget) with six portion adjustments and
+   their reasons; then try **AED 250** to show it refuses to cut below service floors (1,518.90,
+   still 1,268.90 over). Use "Send to approval", edit a portion, then Approve & apply — the saved
+   plan updates and the proposal is locked in history.
+6. **AI Assistant** → ask "Why did we waste so much food yesterday?" then "What ingredients will
+   expire soon?" and "Can you optimize tomorrow's breakfast for 180 guests with a AED 1,800
+   budget?" — show the tool trace, the fallback badge and the drafted proposal. Ask an ambiguous
+   question to show it asks for clarification.
+7. **Reports** → efficiency trend, weekly waste, monthly expenditure, proposal history and CSV
+   export. **Settings** → change the safety buffer or budgets, show storage/AI mode, then "Switch
+   property" to **Desert Bloom Retreat** (`manager@desert.foodwise.demo` / `desert-demo`) and run
+   the optimizer for 80 guests at AED 900 (908.00 → 785.80) to show the tenant switch and its
+   tighter-budget menu.

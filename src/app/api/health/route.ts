@@ -1,5 +1,20 @@
+import os from "node:os";
 import { NextResponse } from "next/server";
+import { DEMO_TODAY } from "@/lib/dates";
+import { dbLocation, getDb, isPersistent } from "@/lib/db";
+import { liveModeConfigured } from "@/lib/agent";
 
-export function GET() {
-  return NextResponse.json({ ok: true });
+export async function GET() {
+  await getDb();
+  const location = dbLocation();
+  const storage = location === ":memory:" ? "memory" : location.startsWith(os.tmpdir()) ? "temp-file" : "local-file";
+  return NextResponse.json({
+    ok: true,
+    app: "FoodWise AI",
+    version: "2.0.0",
+    demoToday: DEMO_TODAY,
+    persistent: isPersistent() && storage === "local-file",
+    storage,
+    aiMode: liveModeConfigured() ? "live-ai-configured" : "deterministic-fallback",
+  });
 }

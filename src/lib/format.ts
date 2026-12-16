@@ -1,65 +1,15 @@
-import type { Weekday } from "./types";
-
-const MONTHS = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
-];
-
-const MONTHS_SHORT = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-];
-
-const WEEKDAYS: Weekday[] = [
-  "Sunday",
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-];
+import { DEMO_TODAY, fmtDate, weekdayName } from "./dates";
 
 function parse(date: string): Date {
   return new Date(`${date}T12:00:00Z`);
 }
 
-export function weekdayOf(date: string): Weekday {
-  return WEEKDAYS[parse(date).getUTCDay()];
-}
-
-export function fmtDate(date: string): string {
-  const d = parse(date);
-  return `${weekdayShort(date)} ${d.getUTCDate()} ${MONTHS_SHORT[d.getUTCMonth()]}`;
+export function weekdayOf(date: string): string {
+  return weekdayName(date);
 }
 
 export function weekdayShort(date: string): string {
-  return weekdayOf(date).slice(0, 3);
-}
-
-export function fmtLongDate(date: string): string {
-  const d = parse(date);
-  return `${weekdayOf(date)} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+  return weekdayName(date).slice(0, 3);
 }
 
 export function fmtTime(iso: string): string {
@@ -69,12 +19,12 @@ export function fmtTime(iso: string): string {
   return `${hh}:${mm}`;
 }
 
-export function fmtAed(value: number): string {
-  return `AED ${Math.round(value).toLocaleString("en-US")}`;
+export function fmtAed(value: number, digits = 0): string {
+  return `AED ${value.toLocaleString("en-US", { maximumFractionDigits: digits, minimumFractionDigits: digits })}`;
 }
 
-export function fmtNum(value: number): string {
-  return Math.round(value).toLocaleString("en-US");
+export function fmtNum(value: number, digits = 0): string {
+  return value.toLocaleString("en-US", { maximumFractionDigits: digits, minimumFractionDigits: digits });
 }
 
 export function fmtKg(value: number): string {
@@ -82,16 +32,18 @@ export function fmtKg(value: number): string {
 }
 
 export function fmtPct(value: number, digits = 0): string {
-  return `${(value * 100).toFixed(digits)}%`;
+  return `${value.toFixed(digits)}%`;
 }
 
-export function relativeToToday(iso: string): string {
-  const day = iso.slice(0, 10);
-  if (day === "2026-12-04") return "today";
-  if (day === "2026-12-03") return "yesterday";
-  return fmtDate(day);
+export function fmtQty(value: number, unit: string): string {
+  const digits = unit === "pcs" || unit === "loaf" || unit === "bunch" ? 0 : 1;
+  return `${fmtNum(value, digits)} ${unit}`;
 }
 
-export function nowIso(): string {
-  return new Date().toISOString();
+export function relativeToToday(date: string): string {
+  if (date === DEMO_TODAY) return "today";
+  if (date === "2026-12-03") return "yesterday";
+  return fmtDate(date);
 }
+
+export { fmtDate };

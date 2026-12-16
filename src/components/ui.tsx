@@ -9,6 +9,7 @@ export function cx(...parts: Array<string | false | null | undefined>): string {
 export const cardClass = "rounded-2xl border border-line bg-paper shadow-card";
 
 const toneClasses: Record<Tone, string> = {
+  navy: "border-navy-700/20 bg-navy-50 text-navy-800",
   forest: "border-forest-800/15 bg-forest-800/10 text-forest-800",
   sage: "border-sage-200 bg-sage-100 text-forest-800",
   amber: "border-amber-warn/20 bg-amber-soft text-amber-warn",
@@ -123,15 +124,15 @@ export function buttonClass(
   size: "sm" | "md" = "md",
 ): string {
   const base =
-    "inline-flex items-center justify-center gap-2 rounded-full font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest-600";
+    "inline-flex items-center justify-center gap-2 rounded-full font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-navy-600";
   const sizes = {
     sm: "px-3 py-1.5 text-xs",
     md: "px-4 py-2 text-sm",
   };
   const variants: Record<ButtonVariant, string> = {
-    primary: "bg-forest-800 text-ivory hover:bg-forest-700",
-    secondary: "border border-line-strong bg-paper text-ink hover:border-forest-600/40 hover:bg-sage-50",
-    ghost: "text-ink-soft hover:bg-sage-100 hover:text-forest-800",
+    primary: "bg-navy-800 text-ivory hover:bg-navy-700",
+    secondary: "border border-line-strong bg-paper text-ink hover:border-navy-600/40 hover:bg-navy-50",
+    ghost: "text-ink-soft hover:bg-sage-100 hover:text-navy-800",
     danger: "border border-danger/25 bg-danger-soft text-danger hover:bg-danger/10",
   };
   return cx(base, sizes[size], variants[variant]);

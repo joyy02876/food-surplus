@@ -24,65 +24,83 @@ const tooltipStyle = {
   color: "#1d221e",
   boxShadow: "0 8px 24px -18px rgba(23, 32, 26, 0.35)",
 };
+const legendStyle = { fontSize: 11, color: "#6f786f", paddingTop: 8 };
 
-export function PrepConsumedChart({
+const NAVY = "#1f4066";
+const FOREST = "#2a6952";
+const SAGE = "#bcc6b1";
+const AMBER = "#b07a25";
+const DANGER = "#9f3a2f";
+
+export function ConsumptionChart({
   data,
 }: {
-  data: Array<{ label: string; prepared: number; consumed: number }>;
+  data: Array<{ label: string; produced: number; consumed: number; discarded: number }>;
 }) {
   return (
     <div className="h-[260px] w-full">
       <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={data} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+        <LineChart data={data} margin={{ top: 8, right: 10, left: -14, bottom: 0 }}>
           <CartesianGrid stroke={grid} strokeDasharray="3 4" vertical={false} />
-          <XAxis dataKey="label" tick={tick} tickLine={false} axisLine={{ stroke: grid }} />
+          <XAxis dataKey="label" tick={tick} tickLine={false} axisLine={{ stroke: grid }} interval="preserveStartEnd" />
           <YAxis tick={tick} tickLine={false} axisLine={false} />
           <Tooltip contentStyle={tooltipStyle} labelStyle={{ color: "#1d221e" }} />
-          <Legend
-            iconType="circle"
-            iconSize={7}
-            wrapperStyle={{ fontSize: 11, color: "#6f786f", paddingTop: 8 }}
-          />
-          <Line
-            type="monotone"
-            dataKey="prepared"
-            name="Prepared (portions)"
-            stroke="#1e5140"
-            strokeWidth={2}
-            dot={{ r: 2.5, fill: "#1e5140", strokeWidth: 0 }}
-            activeDot={{ r: 4 }}
-          />
-          <Line
-            type="monotone"
-            dataKey="consumed"
-            name="Consumed (portions)"
-            stroke="#bcc6b1"
-            strokeWidth={2}
-            dot={{ r: 2.5, fill: "#bcc6b1", strokeWidth: 0 }}
-            activeDot={{ r: 4 }}
-          />
+          <Legend iconType="circle" iconSize={7} wrapperStyle={legendStyle} />
+          <Line type="monotone" dataKey="produced" name="Produced" stroke={NAVY} strokeWidth={2.2} dot={{ r: 2.5, fill: NAVY, strokeWidth: 0 }} activeDot={{ r: 4 }} />
+          <Line type="monotone" dataKey="consumed" name="Consumed" stroke={FOREST} strokeWidth={2.2} dot={{ r: 2.5, fill: FOREST, strokeWidth: 0 }} activeDot={{ r: 4 }} />
+          <Line type="monotone" dataKey="discarded" name="Discarded" stroke={AMBER} strokeWidth={1.8} strokeDasharray="4 3" dot={{ r: 2, fill: AMBER, strokeWidth: 0 }} activeDot={{ r: 3.5 }} />
         </LineChart>
       </ResponsiveContainer>
     </div>
   );
 }
 
-export function SurplusBars({ data }: { data: Array<{ name: string; kg: number }> }) {
+export function WasteTrendChart({
+  data,
+}: {
+  data: Array<{ label: string; wastePct: number; surplusPct: number }>;
+}) {
   return (
-    <div className="h-[240px] w-full">
+    <div className="h-[260px] w-full">
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+        <LineChart data={data} margin={{ top: 8, right: 10, left: -18, bottom: 0 }}>
           <CartesianGrid stroke={grid} strokeDasharray="3 4" vertical={false} />
-          <XAxis dataKey="name" tick={tick} tickLine={false} axisLine={{ stroke: grid }} />
-          <YAxis tick={tick} tickLine={false} axisLine={false} unit=" kg" />
+          <XAxis dataKey="label" tick={tick} tickLine={false} axisLine={{ stroke: grid }} interval="preserveStartEnd" />
+          <YAxis tick={tick} tickLine={false} axisLine={false} unit="%" />
+          <Tooltip contentStyle={tooltipStyle} labelStyle={{ color: "#1d221e" }} formatter={(value, name) => [`${Number(value).toFixed(1)}%`, name]} />
+          <Legend iconType="circle" iconSize={7} wrapperStyle={legendStyle} />
+          <Line type="monotone" dataKey="surplusPct" name="Surplus % of production" stroke={SAGE} strokeWidth={2.2} dot={false} activeDot={{ r: 4 }} />
+          <Line type="monotone" dataKey="wastePct" name="Discarded % of production" stroke={DANGER} strokeWidth={2.2} dot={false} activeDot={{ r: 4 }} />
+        </LineChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+export function BudgetExpenditureChart({
+  data,
+  height = 260,
+}: {
+  data: Array<{ label: string; budget: number; expenditure: number; planned?: boolean }>;
+  height?: number;
+}) {
+  return (
+    <div style={{ height }} className="w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={data} margin={{ top: 8, right: 10, left: -6, bottom: 0 }}>
+          <CartesianGrid stroke={grid} strokeDasharray="3 4" vertical={false} />
+          <XAxis dataKey="label" tick={{ ...tick, fontSize: 10 }} tickLine={false} axisLine={{ stroke: grid }} interval={0} angle={-18} textAnchor="end" height={44} />
+          <YAxis tick={tick} tickLine={false} axisLine={false} width={62} tickFormatter={(value) => `AED ${Math.round(Number(value) / 1000)}k`} />
           <Tooltip
             contentStyle={tooltipStyle}
             labelStyle={{ color: "#1d221e" }}
-            formatter={(value) => [`${Number(value).toFixed(1)} kg`, "Surplus"]}
+            formatter={(value, name) => [`AED ${Number(value).toLocaleString("en-US", { maximumFractionDigits: 0 })}`, name]}
           />
-          <Bar dataKey="kg" radius={[6, 6, 0, 0]} maxBarSize={46}>
+          <Legend iconType="circle" iconSize={7} wrapperStyle={legendStyle} />
+          <Bar dataKey="budget" name="Daily budget" fill="#d8dfcf" radius={[5, 5, 0, 0]} maxBarSize={22} />
+          <Bar dataKey="expenditure" name="Expenditure" radius={[5, 5, 0, 0]} maxBarSize={22}>
             {data.map((entry, index) => (
-              <Cell key={entry.name} fill={index === 0 ? "#1e5140" : "#3f8567"} />
+              <Cell key={`${entry.label}-${index}`} fill={entry.expenditure > entry.budget ? DANGER : entry.planned ? NAVY : FOREST} />
             ))}
           </Bar>
         </BarChart>
@@ -91,33 +109,53 @@ export function SurplusBars({ data }: { data: Array<{ name: string; kg: number }
   );
 }
 
-export function SimulatorBars({
+export function CategoryWasteBars({
   data,
 }: {
-  data: Array<{ name: string; habit: number; plan: number }>;
+  data: Array<{ category: string; cost: number; sharePct: number }>;
+}) {
+  if (data.length === 0) return null;
+  const palette = [FOREST, NAVY, "#4b7a63", "#6b8f7d", AMBER, SAGE];
+  return (
+    <div className="h-[240px] w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={data} layout="vertical" margin={{ top: 4, right: 18, left: 8, bottom: 0 }}>
+          <CartesianGrid stroke={grid} strokeDasharray="3 4" horizontal={false} />
+          <XAxis type="number" tick={tick} tickLine={false} axisLine={false} tickFormatter={(value) => `AED ${Math.round(Number(value))}`} />
+          <YAxis type="category" dataKey="category" tick={{ ...tick, fontSize: 11 }} tickLine={false} axisLine={false} width={112} />
+          <Tooltip
+            contentStyle={tooltipStyle}
+            labelStyle={{ color: "#1d221e" }}
+            formatter={(value) => [`AED ${Number(value).toFixed(2)}`, "Discarded value"]}
+          />
+          <Bar dataKey="cost" radius={[0, 6, 6, 0]} maxBarSize={22}>
+            {data.map((entry, index) => (
+              <Cell key={entry.category} fill={palette[index % palette.length]} />
+            ))}
+          </Bar>
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+export function EfficiencyTrendChart({
+  data,
+}: {
+  data: Array<{ label: string; efficiencyPct: number; wastePct: number }>;
 }) {
   return (
-    <div className="h-[230px] w-full">
+    <div className="h-[240px] w-full">
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} margin={{ top: 8, right: 8, left: -20, bottom: 0 }}>
+        <LineChart data={data} margin={{ top: 8, right: 10, left: -18, bottom: 0 }}>
           <CartesianGrid stroke={grid} strokeDasharray="3 4" vertical={false} />
-          <XAxis
-            dataKey="name"
-            tick={{ ...tick, fontSize: 10 }}
-            tickLine={false}
-            axisLine={{ stroke: grid }}
-            interval={0}
-          />
-          <YAxis tick={tick} tickLine={false} axisLine={false} />
-          <Tooltip contentStyle={tooltipStyle} labelStyle={{ color: "#1d221e" }} />
-          <Legend
-            iconType="circle"
-            iconSize={7}
-            wrapperStyle={{ fontSize: 11, color: "#6f786f", paddingTop: 8 }}
-          />
-          <Bar dataKey="habit" name="Current habit" fill="#d8dfcf" radius={[5, 5, 0, 0]} maxBarSize={26} />
-          <Bar dataKey="plan" name="FoodWise plan" fill="#1e5140" radius={[5, 5, 0, 0]} maxBarSize={26} />
-        </BarChart>
+          <XAxis dataKey="label" tick={tick} tickLine={false} axisLine={{ stroke: grid }} interval="preserveStartEnd" />
+          <YAxis tick={tick} tickLine={false} axisLine={false} unit="%" domain={[0, 100]} />
+          <Tooltip contentStyle={tooltipStyle} labelStyle={{ color: "#1d221e" }} formatter={(value, name) => [`${Number(value).toFixed(1)}%`, name]} />
+          <Legend iconType="circle" iconSize={7} wrapperStyle={legendStyle} />
+          <Line type="monotone" dataKey="efficiencyPct" name="Efficiency (consumed ÷ produced)" stroke={FOREST} strokeWidth={2.2} dot={false} activeDot={{ r: 4 }} />
+          <Line type="monotone" dataKey="wastePct" name="Waste (discarded ÷ produced)" stroke={AMBER} strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
+        </LineChart>
       </ResponsiveContainer>
     </div>
   );

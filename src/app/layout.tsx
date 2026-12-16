@@ -15,9 +15,9 @@ const fraunces = Fraunces({
 });
 
 export const metadata: Metadata = {
-  title: "FoodWise — Prepare smarter. Waste less.",
+  title: "FoodWise AI — Hotel Food Efficiency Platform",
   description:
-    "FoodWise is an AI operational agent for hospitality: predict dinner demand, prevent overproduction, record surplus and coordinate approved redistribution.",
+    "FoodWise AI helps hotel food & beverage teams forecast demand, plan meals, manage inventory, cut waste and optimize menus against budget with human-approved AI proposals.",
 };
 
 export default function RootLayout({

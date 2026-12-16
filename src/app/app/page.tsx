@@ -1,330 +1,350 @@
 import Link from "next/link";
-import { ArrowRight, ArrowUpRight, BrainCircuit, ShieldAlert } from "lucide-react";
-import { readDB } from "@/lib/store";
-import { buildBriefing } from "@/lib/briefing";
-import { detectWastePatterns } from "@/lib/memory";
-import { latestDecision, tonightForecasts, tonightService } from "@/lib/plans";
-import { approvedPlanTotals } from "@/lib/plans";
-import { fmtAed, fmtDate, fmtLongDate, fmtTime } from "@/lib/format";
-import { requestStatusMeta, safetyMeta } from "@/lib/status";
-import { Badge, ButtonLink, Card, Eyebrow, Meter, Stat, cx } from "@/components/ui";
-import { DemoPath } from "@/components/demo-path";
-import { RecommendationCards } from "@/components/recommendation-cards";
-import { AgentConsole } from "@/components/agent-console";
+import {
+  AlertTriangle,
+  ArrowRight,
+  ArrowUpRight,
+  Bot,
+  CalendarClock,
+  CheckCircle2,
+  ClipboardCheck,
+  Sparkles,
+  TrendingDown,
+  TrendingUp,
+} from "lucide-react";
+import { requirePageUser } from "@/lib/auth";
+import { getDb } from "@/lib/db";
+import { DEMO_TODAY, fmtLongDate } from "@/lib/dates";
+import { getOverview, weeklyBudgetStatus } from "@/lib/overview";
+import { fmtAed, fmtNum } from "@/lib/format";
+import { Badge, ButtonLink, Card, DemoNote, Stat, buttonClass } from "@/components/ui";
+import { BudgetExpenditureChart, ConsumptionChart, WasteTrendChart } from "@/components/charts";
 
 export const dynamic = "force-dynamic";
 
-function ordinal(n: number): string {
-  const suffix = n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th";
-  return `${n}${suffix}`;
-}
+const ALERT_TONE = { expired: "danger", shortage: "danger", low: "amber", expiring: "amber" } as const;
+const PRIORITY_TONE = { high: "danger", medium: "amber", low: "sage" } as const;
 
 export default async function OverviewPage() {
-  const db = await readDB();
-  const service = tonightService(db);
-  const forecasts = tonightForecasts(db);
-  const briefing = buildBriefing(db);
-  const plan = approvedPlanTotals(db);
-  const patterns = detectWastePatterns(db, service.weekday);
-  const pending = db.surplusRecords.filter((record) => record.safety.status === "pending");
-  const waitingApproval = db.requests.filter((request) => request.status === "awaiting_approval");
-
-  const recommendations = forecasts
-    .filter((forecast) => forecast.gapPortions > 0)
-    .sort((a, b) => b.avoidedCost - a.avoidedCost)
-    .slice(0, 3)
-    .map((forecast) => {
-      const decision = latestDecision(db, forecast.dishId);
-      return {
-        dishId: forecast.dishId,
-        dishName: forecast.dishName,
-        habit: forecast.habit,
-        recommended: forecast.recommended,
-        predicted: forecast.predicted,
-        confidence: forecast.confidence,
-        avoidedKg: forecast.avoidedKg,
-        avoidedCost: forecast.avoidedCost,
-        reasons: forecast.reasons,
-        decision: decision
-          ? {
-              action: decision.action === "approved" ? ("approved" as const) : ("rejected" as const),
-              portions: decision.portions,
-              actor: decision.actor,
-            }
-          : undefined,
-      };
-    });
-
-  const recentRecords = [...db.surplusRecords]
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .slice(0, 4);
-
-  const activity = [...db.activity].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 7);
-  const topPattern = patterns[0];
+  const { hotel, user } = await requirePageUser();
+  const db = await getDb();
+  const o = getOverview(db, hotel);
+  const weekly = weeklyBudgetStatus(db, hotel);
+  const t = o.totals;
+  const lastClosed = o.budgetChart[o.budgetChart.length - 2];
+  const withinBudget = t.plannedCostToday <= t.budget;
+  const firstName = user.name.split(" ")[0];
 
   return (
     <div className="space-y-6">
-      <section className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
         <div>
-          <Eyebrow>{fmtLongDate(service.date)} · {service.serviceType} service · demo business</Eyebrow>
-          <h1 className="mt-2 font-display text-3xl font-medium tracking-[-0.015em] text-ink sm:text-[38px]">
-            {briefing.greeting}
+          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-navy-700">
+            {hotel.name} · {fmtLongDate(DEMO_TODAY)}
+          </p>
+          <h1 className="mt-1.5 font-display text-[30px] font-medium leading-tight tracking-[-0.015em] text-ink sm:text-[34px]">
+            Good day, {firstName}. Here is today&apos;s kitchen picture.
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-soft">
-            {service.expectedGuests} guests are booked tonight. The agent has a preparation plan, one open
-            waste pattern and a surplus record waiting for human safety sign-off.
+            {hotel.scenario_note} Every figure below is computed live from this property&apos;s own menu, recipes,
+            inventory, budgets and {o.historyDays} days of closed service history.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <ButtonLink href="/app/predict">
-            Review tonight&apos;s plan <ArrowRight size={14} />
+          <ButtonLink href="/app/planning" variant="primary" size="md">
+            Optimize a menu
+            <ArrowRight size={14} />
           </ButtonLink>
-          <ButtonLink href="/app/predict#simulator" variant="secondary">
-            Open the simulator
+          <ButtonLink href="/app/assistant" variant="secondary" size="md">
+            <Bot size={14} />
+            Ask FoodWise AI
           </ButtonLink>
         </div>
-      </section>
+      </div>
 
-      <DemoPath db={db} />
+      <DemoNote>
+        All hotels, menus, suppliers, guests and history in this workspace are deterministic sample data generated for
+        the demo ({fmtAed(hotel.daily_budget, 0)} daily budget · {(hotel.buffer_pct * 100).toFixed(0)}% safety buffer).
+      </DemoNote>
 
-      <section className="overflow-hidden rounded-3xl bg-forest-900 text-ivory">
-        <div className="grid gap-8 p-6 sm:p-8 lg:grid-cols-[1.55fr_1fr] lg:p-10">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-sage-300">
-                Your FoodWise daily briefing
-              </p>
-              <span className="rounded-full border border-white/15 px-2 py-0.5 text-[10px] uppercase tracking-[0.12em] text-sage-200">
-                Generated from data
-              </span>
-            </div>
-            <h2 className="mt-3 max-w-xl font-display text-2xl font-medium leading-snug tracking-[-0.01em] text-ivory sm:text-[28px]">
-              {service.expectedGuests} guests. {forecasts.length} dishes. One plan that explains itself.
-            </h2>
-            <div className="mt-4 space-y-2.5 text-[13.5px] leading-relaxed text-sage-100/85">
-              {briefing.paragraphs.map((paragraph, index) => (
-                <p key={index} className={index === 0 ? "text-ivory" : undefined}>
-                  {paragraph}
-                </p>
-              ))}
-            </div>
-            <div className="mt-5 flex flex-wrap gap-2">
-              {briefing.memoryNote ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] text-sage-100">
-                  <BrainCircuit size={12} className="text-sage-300" /> {briefing.memoryNote}
-                </span>
-              ) : null}
-              {briefing.actionNote ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] text-sage-100">
-                  <ShieldAlert size={12} className="text-amber-soft" /> {briefing.actionNote}
-                </span>
-              ) : null}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-white/10 bg-white/10">
-            <div className="bg-forest-900 p-4">
-              <p className="text-[10px] uppercase tracking-[0.14em] text-sage-300">Expected guests</p>
-              <p className="mt-2 font-display text-3xl leading-none text-ivory">{service.expectedGuests}</p>
-              <p className="mt-1 text-[11px] text-sage-100/70">{service.weekday} dinner · demo booking</p>
-            </div>
-            <div className="bg-forest-900 p-4">
-              <p className="text-[10px] uppercase tracking-[0.14em] text-sage-300">Recommended prep</p>
-              <p className="mt-2 font-display text-3xl leading-none text-ivory">
-                {briefing.totals.recommended}
-                <span className="ml-1 text-xs text-sage-100/70">portions</span>
-              </p>
-              <p className="mt-1 text-[11px] text-sage-100/70">habit would prep {briefing.totals.habit}</p>
-            </div>
-            <div className="bg-forest-900 p-4">
-              <p className="text-[10px] uppercase tracking-[0.14em] text-sage-300">Surplus avoided</p>
-              <p className="mt-2 font-display text-3xl leading-none text-ivory">
-                {briefing.totals.avoidedKg.toFixed(1)}
-                <span className="ml-1 text-xs text-sage-100/70">kg est.</span>
-              </p>
-              <p className="mt-1 text-[11px] text-sage-100/70">against current habits</p>
-            </div>
-            <div className="bg-forest-900 p-4">
-              <p className="text-[10px] uppercase tracking-[0.14em] text-sage-300">Approved plan</p>
-              <p className="mt-2 font-display text-3xl leading-none text-ivory">
-                {plan.count}
-                <span className="ml-1 text-xs text-sage-100/70">/ {plan.total}</span>
-              </p>
-              <p className="mt-1 text-[11px] text-sage-100/70">dishes changed by a human</p>
-            </div>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 px-6 py-3 text-[11px] text-sage-100/60 sm:px-8 lg:px-10">
-          <span>
-            Sources: {db.services.filter((s) => s.status === "completed").length} recorded services ·{" "}
-            {db.surplusRecords.length} surplus records · demo reservations. Every output is simulated.
+      {o.openProposals > 0 ? (
+        <Link
+          href="/app/planning#proposals"
+          className="flex items-center justify-between gap-3 rounded-2xl border border-amber-warn/25 bg-amber-soft px-4 py-3 text-sm text-amber-soft transition-colors hover:border-amber-warn/45"
+        >
+          <span className="flex items-center gap-2.5 font-medium text-ink">
+            <ClipboardCheck size={16} className="text-amber-warn" />
+            {o.openProposals} proposal{o.openProposals === 1 ? "" : "s"} awaiting your approval — nothing is applied until you decide.
           </span>
-          <Link href="/app/predict" className="inline-flex items-center gap-1 font-medium text-sage-200 hover:text-ivory">
-            Examine the reasoning <ArrowUpRight size={12} />
-          </Link>
-        </div>
-      </section>
+          <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-amber-warn">
+            Review <ArrowUpRight size={13} />
+          </span>
+        </Link>
+      ) : null}
 
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <Stat
-          label="Expected guests"
-          value={service.expectedGuests}
-          hint={`${service.weekday} buffet dinner · 19:00–22:00`}
-          badge={<Badge tone="muted">Booked</Badge>}
+          label="Expected guests today"
+          value={fmtNum(t.expectedGuests)}
+          unit="guests"
+          hint={`${o.meals.map((m) => `${m.mealType} ${m.expectedGuests}`).join(" · ")}`}
         />
         <Stat
-          label="Recommended preparation"
-          value={briefing.totals.recommended}
+          label="Total meals planned"
+          value={fmtNum(t.plannedPortions)}
           unit="portions"
-          hint={`Current habit across six dishes: ${briefing.totals.habit} portions`}
-          badge={<Badge tone="forest">Agent</Badge>}
+          hint="Saved meal plan across Breakfast, Lunch and Dinner"
         />
         <Stat
-          label="Surplus avoided"
-          value={briefing.totals.avoidedKg.toFixed(1)}
-          unit="kg"
-          hint={`${fmtAed(briefing.totals.avoidedCost)} estimated — if the plan is approved and holds`}
-          badge={<Badge tone="amber">Estimated</Badge>}
+          label="Forecasted production"
+          value={fmtNum(t.forecastProduction)}
+          unit="portions"
+          hint={`${fmtNum(t.forecastConsumption, 0)} portions expected to be consumed after the safety buffer`}
         />
         <Stat
-          label="Open actions"
-          value={pending.length + waitingApproval.length}
-          hint={
-            pending.length + waitingApproval.length === 0
-              ? "Nothing waiting on a human right now."
-              : `${pending.length} surplus awaiting safety sign-off · ${waitingApproval.length} request awaiting approval`
+          label="Expected surplus"
+          value={fmtNum(t.expectedSurplus)}
+          unit="portions"
+          badge={<Badge tone={t.expectedSurplusPct > 8 ? "amber" : "ok"}>{t.expectedSurplusPct.toFixed(1)}% of production</Badge>}
+          hint="Forecast production minus expected consumption"
+        />
+        <Stat
+          label="Estimated waste cost"
+          value={fmtAed(t.expectedWasteCost, 0)}
+          hint="Expected surplus × this meal's historical discard share × recipe cost"
+        />
+        <Stat
+          label="Daily food budget"
+          value={fmtAed(t.budget, 0)}
+          badge={<Badge tone={weekly.overBudget ? "danger" : "ok"}>{weekly.overBudget ? "Week over" : "Week on track"}</Badge>}
+          hint={`Weekly budget ${fmtAed(weekly.budget, 0)} · projected ${fmtAed(weekly.total, 0)} (${weekly.overBudget ? `${Math.abs(weekly.variance).toFixed(0)} over` : `${weekly.variance.toFixed(0)} remaining`})`}
+        />
+        <Stat
+          label="Planned / actual expenditure"
+          value={fmtAed(t.plannedCostToday, 0)}
+          unit="planned today"
+          badge={
+            <Badge tone={withinBudget ? "ok" : "danger"}>
+              {withinBudget ? `${Math.abs(t.budgetVariancePct).toFixed(1)}% under budget` : `${t.budgetVariancePct.toFixed(1)}% over budget`}
+            </Badge>
           }
-          badge={<Badge tone={pending.length > 0 ? "amber" : "sage"}>Human step</Badge>}
+          hint={
+            lastClosed
+              ? `Yesterday's actual spend ${fmtAed(lastClosed.expenditure, 0)} vs budget ${fmtAed(t.budget, 0)} (${lastClosed.expenditure > t.budget ? "over" : "under"})`
+              : "No closed production days yet"
+          }
         />
-      </section>
+        <Stat
+          label="Food efficiency"
+          value={`${t.efficiency7dPct.toFixed(1)}%`}
+          badge={<Badge tone={t.efficiency7dPct >= 85 ? "ok" : "amber"}>7-day actual</Badge>}
+          hint={`Forecast for today ${t.efficiencyTodayPct.toFixed(1)}% · last 7 days: ${fmtNum(t.produced7d)} produced, ${fmtNum(t.consumed7d)} consumed, ${fmtNum(t.discarded7d)} discarded (${t.wastePct7d.toFixed(1)}%)`}
+        />
+      </div>
 
-      <div className="grid gap-5 lg:grid-cols-[1.45fr_1fr]">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
         <Card className="p-5">
-          <div className="flex flex-wrap items-end justify-between gap-2">
+          <div className="flex items-start justify-between gap-3">
             <div>
-              <Eyebrow>Priority recommendations</Eyebrow>
-              <h2 className="mt-1 font-display text-xl font-medium text-ink">
-                Approve, adjust or dismiss — the agent waits
-              </h2>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">Weekly consumption</p>
+              <h2 className="mt-1 font-display text-xl font-medium text-ink">Produced vs consumed, last 7 closed days</h2>
             </div>
-            <Link href="/app/predict" className="text-[11px] font-medium text-forest-700 hover:underline">
-              Full plan →
-            </Link>
+            <Badge tone="navy">Portions</Badge>
           </div>
           <div className="mt-4">
-            <RecommendationCards items={recommendations} />
+            <ConsumptionChart data={o.weekly} />
+          </div>
+          <p className="mt-2 text-[11px] leading-relaxed text-muted">
+            The gap between produced and consumed is surplus. Discarded portions are the part of surplus that did not
+            stay usable.
+          </p>
+        </Card>
+
+        <Card className="p-5">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">Waste trends</p>
+              <h2 className="mt-1 font-display text-xl font-medium text-ink">Surplus and discard rate, last 14 closed days</h2>
+            </div>
+            <Badge tone="amber">{t.wastePct7d.toFixed(1)}% 7-day waste</Badge>
+          </div>
+          <div className="mt-4">
+            <WasteTrendChart data={o.wasteTrend} />
+          </div>
+          <p className="mt-2 text-[11px] leading-relaxed text-muted">
+            Surplus = production − consumption. Waste % = discarded ÷ production. Not all surplus is thrown away.
+          </p>
+        </Card>
+      </div>
+
+      <Card className="p-5">
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">Budget vs expenditure</p>
+            <h2 className="mt-1 font-display text-xl font-medium text-ink">Daily food budget against real spend, last 7 days and today&apos;s plan</h2>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted">
+            <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-navy-700" /> Today&apos;s plan</span>
+            <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-forest-600" /> Within budget</span>
+            <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-danger" /> Over budget</span>
+          </div>
+        </div>
+        <div className="mt-4">
+          <BudgetExpenditureChart data={o.budgetChart} />
+        </div>
+        <div className="mt-3 grid grid-cols-1 gap-2 rounded-xl bg-ivory px-4 py-3 text-xs text-ink-soft sm:grid-cols-3">
+          <p>
+            <span className="font-semibold text-ink">This week ({weekly.weekStart.slice(8)}–{weekly.weekEnd.slice(8)}):</span>{" "}
+            {fmtAed(weekly.actualCost, 0)} spent on {weekly.closedDays} closed days + {fmtAed(weekly.plannedCost, 0)} planned for {weekly.plannedDays} scheduled days
+          </p>
+          <p>
+            <span className="font-semibold text-ink">Projected week total:</span> {fmtAed(weekly.total, 0)} of {fmtAed(weekly.budget, 0)} (
+            {weekly.overBudget ? `${weekly.overPct.toFixed(1)}% over` : `${Math.abs(weekly.overPct).toFixed(1)}% under`})
+          </p>
+          <p className="flex items-center gap-1.5">
+            {weekly.overBudget ? <TrendingUp size={13} className="text-danger" /> : <TrendingDown size={13} className="text-forest-600" />}
+            <span className="font-semibold text-ink">{weekly.overBudget ? "Action recommended:" : "Status:"}</span>{" "}
+            {weekly.overBudget ? "optimize a service or raise budget in Settings" : "spending is tracking within the weekly budget"}
+          </p>
+        </div>
+      </Card>
+
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.15fr_1fr]">
+        <Card className="overflow-hidden">
+          <div className="flex items-center justify-between gap-3 px-5 pt-5">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">Meal performance</p>
+              <h2 className="mt-1 font-display text-xl font-medium text-ink">How each service is doing today</h2>
+            </div>
+            <Link href="/app/forecasting" className="inline-flex items-center gap-1 text-xs font-semibold text-navy-700 hover:text-navy-600">
+              Forecasts <ArrowUpRight size={13} />
+            </Link>
+          </div>
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full min-w-[640px] text-left text-xs">
+              <thead className="border-y border-line bg-ivory text-[10.5px] uppercase tracking-[0.1em] text-muted">
+                <tr>
+                  <th className="px-5 py-2.5 font-semibold">Service</th>
+                  <th className="px-3 py-2.5 font-semibold">Guests</th>
+                  <th className="px-3 py-2.5 font-semibold">Plan vs forecast</th>
+                  <th className="px-3 py-2.5 font-semibold">Efficiency (7d)</th>
+                  <th className="px-3 py-2.5 font-semibold">Waste (7d)</th>
+                  <th className="px-5 py-2.5 font-semibold">Top waste driver</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {o.meals.map((meal) => {
+                  const perf = o.mealPerformance.find((p) => p.mealType === meal.mealType);
+                  const gap = meal.plannedPortions - meal.recommendedProduction;
+                  return (
+                    <tr key={meal.mealType} className="align-top">
+                      <td className="px-5 py-3">
+                        <p className="font-semibold text-ink">{meal.mealType}</p>
+                        <p className="mt-0.5 text-[11px] text-muted">{fmtAed(meal.plannedCost, 0)} planned</p>
+                      </td>
+                      <td className="px-3 py-3 text-ink">{fmtNum(meal.expectedGuests)}</td>
+                      <td className="px-3 py-3">
+                        <p className="text-ink">
+                          {fmtNum(meal.plannedPortions)} planned · {fmtNum(meal.recommendedProduction)} recommended
+                        </p>
+                        <p className={`mt-0.5 text-[11px] font-medium ${gap > 10 ? "text-danger" : gap < -10 ? "text-amber-warn" : "text-forest-600"}`}>
+                          {gap > 10 ? `${gap} portions above forecast` : gap < -10 ? `${Math.abs(gap)} portions below forecast` : "Aligned with forecast"}
+                        </p>
+                      </td>
+                      <td className="px-3 py-3 text-ink">{meal.efficiency7dPct.toFixed(1)}%</td>
+                      <td className="px-3 py-3">
+                        <Badge tone={meal.wastePct7d >= 15 ? "danger" : meal.wastePct7d >= 9 ? "amber" : "ok"}>{meal.wastePct7d.toFixed(1)}%</Badge>
+                      </td>
+                      <td className="px-5 py-3 text-[11px] leading-relaxed text-ink-soft">
+                        {perf?.topRecipe ?? "—"}
+                        {perf ? <span className="mt-0.5 block text-muted">Waste cost {fmtAed(perf.wasteCost, 0)} over 7 days</span> : null}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         </Card>
 
-        <div className="space-y-5">
-          {topPattern ? (
-            <Card className="p-5">
-              <div className="flex items-center justify-between">
-                <Eyebrow>Waste memory</Eyebrow>
-                <Link href="/app/memory" className="text-[11px] font-medium text-forest-700 hover:underline">
-                  Evidence →
-                </Link>
-              </div>
-              <h3 className="mt-2 font-display text-xl font-medium leading-snug text-ink">
-                {ordinal(topPattern.streak)} {topPattern.weekday} in a row:{" "}
-                {topPattern.dishName.toLowerCase()}
-              </h3>
-              <p className="mt-1.5 text-sm leading-relaxed text-ink-soft">
-                {topPattern.totalKg.toFixed(1)} kg recorded across{" "}
-                {topPattern.evidence.map((item) => fmtDate(item.date)).join(", ")}.
-                {topPattern.isTonight
-                  ? " Tonight is another Friday — the same conditions are in place."
-                  : ""}
-              </p>
-              <div className="mt-3 space-y-1.5">
-                {topPattern.evidence.map((item) => (
-                  <div key={item.recordId} className="flex items-center justify-between text-[11px]">
-                    <span className="text-muted">
-                      {fmtDate(item.date)} · {item.guests} guests
-                    </span>
-                    <span className="font-medium text-ink">
-                      {item.excessKg.toFixed(1)} kg
-                      <span className="ml-2 text-muted">
-                        {item.prepared} prepared / {item.consumed} eaten
-                      </span>
-                    </span>
-                  </div>
-                ))}
-              </div>
-              <div className="mt-3 flex items-center gap-2 text-[11px] text-muted">
-                <span className="w-20">Confidence</span>
-                <Meter value={topPattern.confidence} className="flex-1" />
-                <span className="w-8 text-right font-medium text-ink">{topPattern.confidence}%</span>
-              </div>
-            </Card>
-          ) : null}
-
+        <div className="space-y-4">
           <Card className="p-5">
-            <div className="flex items-center justify-between">
-              <Eyebrow>Surplus activity</Eyebrow>
-              <Link href="/app/surplus" className="text-[11px] font-medium text-forest-700 hover:underline">
-                All records →
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">Ingredient alerts</p>
+                <h2 className="mt-1 font-display text-xl font-medium text-ink">Stock needing attention</h2>
+              </div>
+              <Link href="/app/inventory" className="inline-flex items-center gap-1 text-xs font-semibold text-navy-700 hover:text-navy-600">
+                Inventory <ArrowUpRight size={13} />
               </Link>
             </div>
-            <ul className="mt-3 divide-y divide-line">
-              {recentRecords.map((record) => {
-                const request = db.requests.find((item) => item.id === record.requestId);
-                const badge = request
-                  ? { label: requestStatusMeta[request.status].short, tone: requestStatusMeta[request.status].tone }
-                  : { label: safetyMeta[record.safety.status].label, tone: safetyMeta[record.safety.status].tone };
-                return (
-                  <li key={record.id} className="flex items-start justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
-                    <div>
-                      <p className="text-xs font-medium text-ink">
-                        {record.qtyKg.toFixed(1)} kg {record.dishName.toLowerCase()}
-                      </p>
-                      <p className="text-[10px] text-muted">
-                        {fmtDate(record.createdAt.slice(0, 10))} · {fmtTime(record.createdAt)} · {record.confirmedBy}
-                      </p>
+            {o.alerts.length === 0 ? (
+              <p className="mt-4 flex items-center gap-2 rounded-xl bg-sage-50 px-3 py-2.5 text-xs text-ink-soft">
+                <CheckCircle2 size={14} className="text-forest-600" /> No shortage, low-stock or expiry alerts for the planned menu.
+              </p>
+            ) : (
+              <ul className="mt-4 space-y-2">
+                {o.alerts.map((alert) => (
+                  <li key={alert.id} className="flex items-start justify-between gap-3 rounded-xl border border-line bg-ivory/70 px-3 py-2.5">
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-ink">{alert.name}</p>
+                      <p className="mt-0.5 text-[11px] leading-relaxed text-muted">{alert.detail}</p>
                     </div>
-                    <Badge tone={badge.tone}>{badge.label}</Badge>
+                    <Badge tone={ALERT_TONE[alert.type]} className="shrink-0 capitalize">
+                      {alert.type === "low" ? "low stock" : alert.type}
+                    </Badge>
                   </li>
-                );
-              })}
-            </ul>
+                ))}
+              </ul>
+            )}
+          </Card>
+
+          <Card className="p-5">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">AI recommendations</p>
+                <h2 className="mt-1 font-display text-xl font-medium text-ink">Where the next dirham is saved</h2>
+              </div>
+              <Sparkles size={16} className="text-navy-700" />
+            </div>
+            {o.recommendations.length === 0 ? (
+              <p className="mt-4 text-xs text-muted">No operational issues stand out right now.</p>
+            ) : (
+              <ul className="mt-4 space-y-3">
+                {o.recommendations.map((rec) => (
+                  <li key={rec.id} className="rounded-xl border border-line bg-paper px-3.5 py-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <p className="text-xs font-semibold leading-snug text-ink">{rec.title}</p>
+                      <Badge tone={PRIORITY_TONE[rec.priority]} className="shrink-0 capitalize">{rec.priority}</Badge>
+                    </div>
+                    <p className="mt-1.5 line-clamp-3 text-[11px] leading-relaxed text-ink-soft">{rec.detail}</p>
+                    <div className="mt-2 flex items-center justify-between gap-3">
+                      <span className="text-[11px] font-semibold text-navy-800">
+                        {rec.impactAed !== null ? `Impact ≈ ${fmtAed(rec.impactAed, 0)}` : "Operational improvement"}
+                      </span>
+                      <Link href={rec.href} className="inline-flex items-center gap-1 text-[11px] font-semibold text-navy-700 hover:text-navy-600">
+                        Open <ArrowUpRight size={12} />
+                      </Link>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <Link href="/app/assistant" className={`${buttonClass("secondary", "sm")} mt-4 w-full`}>
+              <Bot size={13} /> Ask the assistant about these numbers
+            </Link>
           </Card>
         </div>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-[1.45fr_1fr]">
-        <AgentConsole />
-        <Card className="p-5">
-          <Eyebrow>Recent activity</Eyebrow>
-          <h2 className="mt-1 font-display text-xl font-medium text-ink">One shared operational history</h2>
-          <ol className="mt-4 space-y-3.5">
-            {activity.map((item) => {
-              const dot: Record<string, string> = {
-                agent: "bg-forest-600",
-                approval: "bg-amber-warn",
-                surplus: "bg-sage-300",
-                safety: "bg-forest-500",
-                request: "bg-forest-700",
-                partner: "bg-sage-300",
-                learning: "bg-amber-warn",
-              };
-              return (
-                <li key={item.id} className="flex gap-3">
-                  <span className={cx("mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full", dot[item.kind])} />
-                  <div>
-                    <p className="text-xs leading-relaxed text-ink-soft">{item.text}</p>
-                    <p className="mt-0.5 text-[10px] uppercase tracking-[0.08em] text-muted">
-                      {item.kind} · {fmtDate(item.at.slice(0, 10))} {fmtTime(item.at)}
-                    </p>
-                  </div>
-                </li>
-              );
-            })}
-          </ol>
-          <div className="mt-4 rounded-xl border border-line bg-ivory/60 p-3 text-[11px] leading-relaxed text-muted">
-            The agent, the kitchen team and the demo partner write to the same data store. That is why the
-            briefings, approvals and partner updates never drift apart.
-          </div>
-        </Card>
+      <div className="flex flex-col items-start justify-between gap-3 rounded-2xl border border-line bg-paper px-5 py-4 text-xs text-ink-soft sm:flex-row sm:items-center">
+        <p className="flex items-start gap-2">
+          <AlertTriangle size={14} className="mt-0.5 shrink-0 text-amber-warn" />
+          FoodWise AI never changes a saved plan, inventory record or order on its own. Proposals are drafted for
+          manager approval and every decision is recorded.
+        </p>
+        <Link href="/app/planning#proposals" className="inline-flex shrink-0 items-center gap-1 font-semibold text-navy-700 hover:text-navy-600">
+          <CalendarClock size={13} /> Proposal history
+        </Link>
       </div>
     </div>
   );

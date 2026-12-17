@@ -12,12 +12,11 @@ export const TMP_DB_FILE = path.join(os.tmpdir(), "foodwise-demo.db");
 
 interface SyncStore {
   etag: string | null;
-  requestKey: string | null;
   chain: Promise<void>;
 }
 
 const globalStore = globalThis as unknown as { __fwBlobSync?: SyncStore };
-const store: SyncStore = (globalStore.__fwBlobSync ??= { etag: null, requestKey: null, chain: Promise.resolve() });
+const store: SyncStore = (globalStore.__fwBlobSync ??= { etag: null, chain: Promise.resolve() });
 
 export function blobStateEnabled(): boolean {
   if (process.env.FW_STATE_BLOB === "0") return false;
@@ -29,11 +28,22 @@ function authOptions(): { token?: string } {
   return process.env.BLOB_READ_WRITE_TOKEN ? { token: process.env.BLOB_READ_WRITE_TOKEN } : {};
 }
 
-export type PullOutcome = "changed" | "unchanged" | "missing" | "error";
+// `get()` reports weak ETags (W/"abc") while `put()`/`head()` report the bare hash.
+function toWeakEtag(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const bare = raw.replace(/^W\//, "").replace(/^"|"$/g, "");
+  return bare ? `W/"${bare}"` : null;
+}
 
-/** Downloads the shared snapshot into the temp SQLite file when it differs from the last one seen. */
-export async function pullSnapshotIfChanged(): Promise<PullOutcome> {
-  if (!blobStateEnabled()) return "unchanged";
+export type SnapshotCheck =
+  | { status: "changed"; bytes: Uint8Array }
+  | { status: "unchanged" }
+  | { status: "missing" }
+  | { status: "error" };
+
+/** Fetches the shared snapshot when its ETag differs from the one already applied. */
+export async function fetchSnapshotIfChanged(): Promise<SnapshotCheck> {
+  if (!blobStateEnabled()) return { status: "unchanged" };
   try {
     const { get } = await import("@vercel/blob");
     const result = await get(BLOB_PATHNAME, {
@@ -44,26 +54,25 @@ export async function pullSnapshotIfChanged(): Promise<PullOutcome> {
     });
     if (!result) {
       store.etag = null;
-      return "missing";
+      return { status: "missing" };
     }
-    if (result.statusCode === 304) return "unchanged";
-    const buffer = Buffer.from(await new Response(result.stream).arrayBuffer());
-    if (buffer.length < 100 || buffer.subarray(0, 15).toString("latin1") !== "SQLite format 3") {
+    if (result.statusCode === 304) return { status: "unchanged" };
+    const bytes = new Uint8Array(await new Response(result.stream).arrayBuffer());
+    if (bytes.byteLength < 100 || Buffer.from(bytes.subarray(0, 15)).toString("latin1") !== "SQLite format 3") {
       console.error("[state-sync] snapshot is not a SQLite database; ignoring it");
-      return "error";
+      return { status: "error" };
     }
-    const incoming = `${TMP_DB_FILE}.${process.pid}.${Date.now()}.incoming`;
-    await fs.writeFile(incoming, buffer);
-    await fs.rm(`${TMP_DB_FILE}-journal`, { force: true }).catch(() => {});
-    await fs.rm(`${TMP_DB_FILE}-wal`, { force: true }).catch(() => {});
-    await fs.rm(`${TMP_DB_FILE}-shm`, { force: true }).catch(() => {});
-    await fs.rename(incoming, TMP_DB_FILE);
-    store.etag = result.blob.etag ?? null;
-    return "changed";
+    store.etag = toWeakEtag(result.blob.etag) ?? store.etag;
+    return { status: "changed", bytes };
   } catch (error) {
     console.error("[state-sync] pull failed:", error instanceof Error ? error.message : "unknown error");
-    return "error";
+    return { status: "error" };
   }
+}
+
+/** Lets the next fetch try again in full (used when applying a downloaded snapshot failed). */
+export function invalidateSnapshotEtag(): void {
+  store.etag = null;
 }
 
 let snapCounter = 0;
@@ -78,19 +87,22 @@ export function pushSnapshot(handle: DatabaseSync): Promise<void> {
       handle.exec(`VACUUM INTO '${snap.replace(/'/g, "''")}'`);
       const buffer = await fs.readFile(snap);
       await fs.rm(snap, { force: true }).catch(() => {});
-      await put(BLOB_PATHNAME, buffer, {
+      const uploaded = await put(BLOB_PATHNAME, buffer, {
         access: "private",
         addRandomSuffix: false,
         allowOverwrite: true,
         contentType: "application/octet-stream",
         ...authOptions(),
       });
-      try {
-        const meta = await head(BLOB_PATHNAME, authOptions());
-        store.etag = meta.etag ?? null;
-      } catch {
-        store.etag = null;
+      let etag = toWeakEtag((uploaded as { etag?: string }).etag);
+      if (!etag) {
+        try {
+          etag = toWeakEtag((await head(BLOB_PATHNAME, authOptions())).etag);
+        } catch {
+          etag = null;
+        }
       }
+      store.etag = etag;
     } catch (error) {
       console.error("[state-sync] push failed:", error instanceof Error ? error.message : "unknown error");
     }

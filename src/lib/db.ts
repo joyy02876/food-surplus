@@ -1,8 +1,9 @@
 import { DatabaseSync } from "node:sqlite";
 import { promises as fs } from "node:fs";
+import * as fsSync from "node:fs";
 import path from "node:path";
 import { seedDatabase } from "./seed";
-import { blobStateEnabled, pullSnapshotIfChanged, pushSnapshot, TMP_DB_FILE } from "./state-sync";
+import { blobStateEnabled, fetchSnapshotIfChanged, invalidateSnapshotEtag, pushSnapshot, TMP_DB_FILE } from "./state-sync";
 
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS hotels (
@@ -229,6 +230,93 @@ async function currentRequestKey(): Promise<string> {
   }
 }
 
+const SYNC_TABLES = [
+  "hotels", "users", "sessions", "session_revocations", "hotel_setup", "suppliers", "ingredients",
+  "recipes", "recipe_items", "services", "production", "plan_entries", "proposals", "agent_logs", "activity",
+];
+
+/** Copies a downloaded snapshot into the already-open connection without replacing the handle. */
+function applySnapshotCopy(handle: DatabaseSync, bytes: Uint8Array): void {
+  const incoming = `${TMP_DB_FILE}.${process.pid}.${Date.now()}.incoming`;
+  fsSync.writeFileSync(incoming, bytes);
+  try {
+    handle.exec(`ATTACH DATABASE '${incoming.replace(/'/g, "''")}' AS incoming_snap`);
+    try {
+      handle.exec("BEGIN IMMEDIATE");
+      try {
+        for (const table of SYNC_TABLES) {
+          handle.exec(`DELETE FROM main.${table}; INSERT INTO main.${table} SELECT * FROM incoming_snap.${table};`);
+        }
+        handle.exec("COMMIT");
+      } catch (error) {
+        handle.exec("ROLLBACK");
+        throw error;
+      }
+    } finally {
+      try {
+        handle.exec("DETACH DATABASE incoming_snap");
+      } catch {
+        // attachment already released by rollback
+      }
+    }
+  } finally {
+    try {
+      fsSync.rmSync(incoming, { force: true });
+    } catch {
+      // temp file cleanup only
+    }
+  }
+}
+
+/** Cold start in blob mode: materialise the snapshot as the temp SQLite file before opening it. */
+async function writeSnapshotFile(bytes: Uint8Array): Promise<void> {
+  const incoming = `${TMP_DB_FILE}.${process.pid}.${Date.now()}.incoming`;
+  await fs.writeFile(incoming, bytes);
+  await fs.rm(`${TMP_DB_FILE}-journal`, { force: true }).catch(() => {});
+  await fs.rm(`${TMP_DB_FILE}-wal`, { force: true }).catch(() => {});
+  await fs.rm(`${TMP_DB_FILE}-shm`, { force: true }).catch(() => {});
+  await fs.rename(incoming, TMP_DB_FILE);
+}
+
+let syncInflight: Promise<void> | null = null;
+
+async function performSync(requestKey: string): Promise<void> {
+  const check = await fetchSnapshotIfChanged();
+  if (check.status === "changed") {
+    try {
+      if (db) applySnapshotCopy(db, check.bytes);
+      else await writeSnapshotFile(check.bytes);
+    } catch (error) {
+      invalidateSnapshotEtag();
+      console.error("[state-sync] apply failed:", error instanceof Error ? error.message : "unknown error");
+    }
+  }
+  if (!db) {
+    const handle = openTempDatabase();
+    ensureSchemaAndSeed(handle);
+    db = handle;
+    if (check.status === "missing") await pushSnapshot(db);
+  }
+  syncedRequestKey = requestKey;
+}
+
+/** In blob mode, pulls the shared snapshot once per request (concurrent renders wait on one sync). */
+async function ensureBlobSynced(requestKey: string): Promise<void> {
+  if (db && requestKey === syncedRequestKey) return;
+  if (syncInflight) {
+    await syncInflight;
+    if (db && requestKey === syncedRequestKey) return;
+  }
+  const task = performSync(requestKey);
+  const gate = task.catch(() => {});
+  syncInflight = gate;
+  try {
+    await task;
+  } finally {
+    if (syncInflight === gate) syncInflight = null;
+  }
+}
+
 /** True when the SQLite file is writable on disk (local dev / VM with a volume). */
 export function isPersistent(): boolean {
   return probedPath !== null && probedPath !== ":memory:";
@@ -246,29 +334,13 @@ export async function getDb(): Promise<DatabaseSync> {
     db = handle;
     return db;
   }
-  // Serverless mode: reload the shared Blob snapshot once per request before touching SQLite.
-  const requestKey = await currentRequestKey();
-  let snapshotMissing = false;
-  if (requestKey !== syncedRequestKey) {
-    syncedRequestKey = requestKey;
-    const outcome = await pullSnapshotIfChanged();
-    if (outcome === "changed" && db) {
-      try {
-        db.close();
-      } catch {
-        // already closed
-      }
-      db = null;
-      probedPath = null;
-      usingMemory = false;
-    }
-    snapshotMissing = outcome === "missing";
+  await ensureBlobSynced(await currentRequestKey());
+  if (!db) {
+    // Only reachable if a sync threw before opening the temp file — fall back to an offline open.
+    const handle = openTempDatabase();
+    ensureSchemaAndSeed(handle);
+    db = handle;
   }
-  if (db) return db;
-  const handle = openTempDatabase();
-  ensureSchemaAndSeed(handle);
-  db = handle;
-  if (snapshotMissing) await pushSnapshot(db);
   return db;
 }
 

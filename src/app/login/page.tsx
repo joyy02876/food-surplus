@@ -81,7 +81,7 @@ export default async function LoginPage() {
       </section>
 
       <section className="flex items-center justify-center px-5 py-10 sm:px-10 lg:px-12">
-        <div className="w-full max-w-[460px]">
+        <div className="w-full max-w-[480px]">
           <LoginForm accounts={DEMO_ACCOUNTS} />
         </div>
       </section>

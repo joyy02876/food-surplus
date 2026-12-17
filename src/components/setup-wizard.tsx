@@ -387,17 +387,17 @@ export function SetupWizard({ data, today, todayLabel }: { data: SetupData; toda
                 </Field>
               </div>
               <Field label="Daily food budget (AED)" htmlFor="setup-daily" hint="The target food cost for one day across all meals.">
-                <input id="setup-daily" type="number" min={100} step={50} className={inputClass} value={pDaily} onChange={(e) => setPDaily(e.target.value)} />
+                <input id="setup-daily" type="number" min={100} step="any" className={inputClass} value={pDaily} onChange={(e) => setPDaily(e.target.value)} />
               </Field>
               <Field label="Weekly food budget (AED)" htmlFor="setup-weekly" hint="Used for the weekly budget check on the Overview and in the assistant.">
-                <input id="setup-weekly" type="number" min={500} step={100} className={inputClass} value={pWeekly} onChange={(e) => setPWeekly(e.target.value)} />
+                <input id="setup-weekly" type="number" min={500} step="any" className={inputClass} value={pWeekly} onChange={(e) => setPWeekly(e.target.value)} />
               </Field>
               <Field
                 label="Forecast safety buffer (%)"
                 htmlFor="setup-buffer"
                 hint="Extra production on top of forecast consumption: recommended = forecast × (1 + buffer), rounded up to 5s."
               >
-                <input id="setup-buffer" type="number" min={0} max={50} step={0.5} className={inputClass} value={pBuffer} onChange={(e) => setPBuffer(e.target.value)} />
+                <input id="setup-buffer" type="number" min={0} max={50} step="any" className={inputClass} value={pBuffer} onChange={(e) => setPBuffer(e.target.value)} />
               </Field>
             </div>
             <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">
@@ -531,13 +531,13 @@ export function SetupWizard({ data, today, todayLabel }: { data: SetupData; toda
                   </select>
                 </Field>
                 <Field label="Unit price (AED)" htmlFor="ing-price">
-                  <input id="ing-price" type="number" min={0.01} step={0.01} className={inputClass} value={iPrice} onChange={(e) => setIPrice(e.target.value)} placeholder="0.00" required />
+                  <input id="ing-price" type="number" min={0.01} step="any" className={inputClass} value={iPrice} onChange={(e) => setIPrice(e.target.value)} placeholder="0.00" required />
                 </Field>
                 <Field label="Stock on hand" htmlFor="ing-stock">
-                  <input id="ing-stock" type="number" min={0} step={0.1} className={inputClass} value={iStock} onChange={(e) => setIStock(e.target.value)} placeholder="0" />
+                  <input id="ing-stock" type="number" min={0} step="any" className={inputClass} value={iStock} onChange={(e) => setIStock(e.target.value)} placeholder="0" />
                 </Field>
                 <Field label="Reorder point" htmlFor="ing-min">
-                  <input id="ing-min" type="number" min={0} step={0.1} className={inputClass} value={iMin} onChange={(e) => setIMin(e.target.value)} placeholder="0" />
+                  <input id="ing-min" type="number" min={0} step="any" className={inputClass} value={iMin} onChange={(e) => setIMin(e.target.value)} placeholder="0" />
                 </Field>
                 <Field label="Expires on" htmlFor="ing-exp">
                   <input id="ing-exp" type="date" className={inputClass} value={iExpiry} onChange={(e) => setIExpiry(e.target.value)} required />
@@ -704,7 +704,7 @@ export function SetupWizard({ data, today, todayLabel }: { data: SetupData; toda
                             aria-label="Quantity per portion"
                             type="number"
                             min={0.001}
-                            step={0.01}
+                            step="any"
                             className={inputClass}
                             value={line.qty}
                             onChange={(e) => updateLine(line.key, { qty: e.target.value })}

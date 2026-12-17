@@ -25,5 +25,5 @@ export async function GET(request: Request) {
       ...(bufferPct !== null ? { bufferPct } : {}),
     });
     return NextResponse.json(forecast);
-  });
+  }, { readOnly: true });
 }

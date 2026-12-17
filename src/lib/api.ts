@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import type { AuthContext } from "./auth";
 import { requireApiUser } from "./auth";
+import { getDb } from "./db";
+import { blobStateEnabled, pushSnapshot } from "./state-sync";
 
 export function fail(error: string, status = 400): NextResponse {
   return NextResponse.json({ error }, { status });
@@ -21,15 +23,21 @@ export async function readJson(request: Request): Promise<Record<string, unknown
 
 export async function withUser(
   handler: (auth: AuthContext) => Promise<Response> | Response,
+  options: { readOnly?: boolean } = {},
 ): Promise<Response> {
   const auth = await requireApiUser();
   if (!auth) return unauthorized();
+  let response: Response;
   try {
-    return await handler(auth);
+    response = await handler(auth);
   } catch (error) {
     console.error("[api] request failed:", error instanceof Error ? error.message : "unknown error");
     return fail("Something went wrong on the server. Please try again.", 500);
   }
+  if (!options.readOnly && response.ok && blobStateEnabled()) {
+    await pushSnapshot(await getDb());
+  }
+  return response;
 }
 
 export function textField(value: unknown, max = 4000): string {

@@ -21,5 +21,5 @@ export async function GET(request: Request) {
         "Cache-Control": "no-store",
       },
     });
-  });
+  }, { readOnly: true });
 }

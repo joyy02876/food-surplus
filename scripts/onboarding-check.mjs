@@ -7,7 +7,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const BASE = process.env.BASE || "http://localhost:3100";
-const DB_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "data", "foodwise.db");
+const DB_PATH = process.env.DB_PATH
+  ? path.resolve(process.env.DB_PATH)
+  : path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "data", "foodwise.db");
 const TODAY = "2026-12-04";
 const plain = (html) => html.replace(/<!-- -->/g, "");
 const stamp = Date.now().toString(36);

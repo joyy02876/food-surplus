@@ -120,7 +120,8 @@ AI Assistant · Reports · Settings**. The signed-in hotel is always visible in 
 ## Architecture
 
 - **Next.js 16 App Router** (React 19, TypeScript, Tailwind CSS v4, Recharts, lucide-react). No
-  external database or cloud dependency is required.
+  external database or cloud dependency is required (an optional private Vercel Blob store syncs
+  the SQLite snapshot across serverless instances — see Persistence model).
 - **SQLite via Node's built-in `node:sqlite`** (`DatabaseSync`), accessed only from server code.
 - **Server-side sessions**: passwords hashed with `scrypt` + per-user 16-byte salt and compared
   with `timingSafeEqual`; session tokens are 32 random bytes, stored only as SHA-256 hashes in
@@ -153,6 +154,8 @@ src/lib/
   agent.ts           8 tool definitions, deterministic router, live model loop, logging
   onboarding.ts      setup dates, ingredient categories/units, recipe courses, setup progress,
                      loadSetupData for the guided setup wizard
+  state-sync.ts      serverless shared-state sync: pulls/pushes a private Vercel Blob SQLite
+                     snapshot per request (active when VERCEL=1 + BLOB_READ_WRITE_TOKEN)
   proposal-view.ts   payload -> display model for proposal cards
   api.ts, client.ts  request validation / JSON response helpers (server / browser)
 src/app/
@@ -175,10 +178,18 @@ Legacy paths from the earlier single-hotel prototype (`/app/predict`, `/app/surp
 At startup `getDb()` chooses, in order: `data/foodwise.db` (default, inside the project) →
 `os.tmpdir()/foodwise-demo.db` when the workspace filesystem is read-only → `:memory:`. On a normal
 machine, Docker container or VM with a disk, data persists across restarts. On serverless hosting
-with a read-only filesystem the database falls back to a per-instance temporary file, so data
-persists across refreshes handled by the same instance but not across cold starts or instances —
-the Settings page states this explicitly for whichever mode is active. The schema and engine are
-isolated in `src/lib/db.ts`, so a hosted database can replace SQLite without touching the engines.
+with a read-only filesystem, each instance gets its own temporary SQLite file. When a private
+Vercel Blob store is linked (the `BLOB_READ_WRITE_TOKEN` env var is present and `VERCEL=1`), the app
+switches to **shared snapshot mode** (`src/lib/state-sync.ts`): every instance pulls the latest
+SQLite snapshot from the blob at the start of each request (conditional GET — the body is only
+downloaded when the ETag changed), and the instance that handled a mutating API call pushes a fresh
+`VACUUM INTO` snapshot before its response is sent. Registered workspaces, plan approvals, waste
+records and logged-out sessions therefore stay consistent across instances and survive cold starts.
+Two writes made at the same instant on different instances can race (last write wins) — fine for a
+demo, not for heavy multi-user traffic; without the Blob token the app falls back to the
+per-instance temp file. The Settings page and `/api/health` state which mode is active
+(`blob-snapshot`, `local-file`, `temp-file` or `memory`). The schema and engine are isolated in
+`src/lib/db.ts`, so a hosted database can replace SQLite without touching the engines.
 
 ---
 
@@ -351,15 +362,18 @@ screenshots were not captured because the browser panel was not visible in this 
 
 ## Known limitations
 
-- **Serverless persistence**: on Vercel (read-only filesystem) SQLite falls back to a per-instance
-  temporary file; writes persist within an instance but not across cold starts or regions. Login
-  and page rendering work across instances thanks to the signed session cookie (documented above),
-  and the live demo shows each instance's freshly seeded hotel; a plan approval or recorded waste
-  entry is visible only on the instance that handled it. Logout revocation is likewise
-  instance-local in that mode. Run on a host with a persistent disk (Docker/VM/Fly with a volume)
-  for real persistence, or swap the storage layer for a hosted database. The Settings page and
-  `/api/health` report the active mode. Set `FW_SESSION_SECRET` to a private random value for any
-  public deployment.
+- **Serverless persistence**: on Vercel (read-only filesystem) each serverless instance keeps its
+  own SQLite file. With a private Vercel Blob store linked (`BLOB_READ_WRITE_TOKEN` present) the
+  database is synced through a shared snapshot (`src/lib/state-sync.ts`): pulled per request and
+  pushed after every mutating API response, so logins, registrations, approvals and settings are
+  shared across instances and survive cold starts. Remaining caveat: two writes made at the same
+  instant on different instances race and the last write wins, and the snapshot is whole-database
+  (no row-level merge) — fine for a demo, not for concurrent multi-user production traffic. If no
+  Blob token is configured the app falls back to the per-instance temp file, where only the seeded
+  demo hotels (present in every instance) and the signed session cookie work across instances. Run
+  on a host with a persistent disk (Docker/VM/Fly with a volume) or swap in a hosted database for
+  real production persistence. The Settings page and `/api/health` report the active mode. Set
+  `FW_SESSION_SECRET` to a private random value for any public deployment.
 - **Demo clock**: `DEMO_TODAY` is fixed at 2026-12-04 so seeded services, forecasts and plans line
   up deterministically; it is not tied to the real date.
 - **Currency**: AED only; other currency symbols in questions are treated as AED and disclosed.
@@ -378,11 +392,13 @@ screenshots were not captured because the browser panel was not visible in this 
 - **New workspaces start from zero history**: forecasting stays in "not enough history" until at
   least two closed services per meal are recorded in Waste Intelligence; waste trends and meal
   performance fill in from recorded actuals. Nothing is fabricated for a registered hotel.
-- **Registered workspace on serverless hosting**: the instance that handled `/api/register` holds
-  the new hotel and user in its temporary SQLite file. Because each serverless instance has its
-  own database, a later request routed to another instance will not find that user and treats the
-  session as signed out. Local runs, Docker/VM deployments with a persistent disk (or a hosted
-  database) keep registered workspaces fully working across restarts and instances.
+- **Registered workspace on serverless hosting**: with the Blob snapshot sync active (as in the
+  live Vercel deployment), a registered workspace is pushed to the shared snapshot on registration
+  and every setup step, so the wizard continues on whichever instance handles the next request.
+  Without a Blob store (plain serverless, per-instance temp file), the instance that handled
+  `/api/register` holds the new hotel and user only in its own SQLite file and a later request
+  routed to another instance treats the session as signed out — local runs and Docker/VM
+  deployments with a persistent disk are unaffected and keep registered workspaces fully working.
 - No supplier delivery, invoicing or payment integration — procurement is a recorded purchase list
   only, by design.
 
@@ -453,9 +469,16 @@ npx -y vercel@64.7.0 deploy --yes           # preview/aligned deployment
 npx -y vercel@64.7.0 deploy --temporary --yes   # anonymous temporary deployment
 ```
 
-On Vercel the filesystem is read-only, so `getDb()` falls back to `os.tmpdir()`, and `/api/health`
-reports `storage: "temp-file"` (or `"memory"`) and `persistent: false`. Demo flows work within an
-instance; a cold start or another region reseeds. For a persistent public deployment choose one of:
+On Vercel the filesystem is read-only, so `getDb()` falls back to `os.tmpdir()`. The live project
+has a private Vercel Blob store linked (`npx -y vercel@64.7.0 blob create-store foodwise-state
+--access private --yes`, which also writes `BLOB_READ_WRITE_TOKEN` into `.env.local` — gitignored);
+with that token present, `/api/health` reports `storage: "blob-snapshot"` and `persistent: true`
+and the shared snapshot lives at `state/foodwise.db` inside the store. Without the token the app
+falls back to the per-instance temp file (`storage: "temp-file"`, `persistent: false`), where only
+the seeded demo hotels work across instances. To exercise blob mode locally, run
+`FW_STATE_BLOB=1 FW_STATE_BLOB_PATH=state/test.db npm run dev` (the path override keeps test runs
+away from the live snapshot; delete the test blob afterwards). For heavier production use choose
+one of:
 
 - **Docker on a VM / Fly.io / Render with a volume** — the included `Dockerfile` builds and runs
   the app; mount a volume at `/app/data` (see `fly.toml`) so `data/foodwise.db` survives restarts.

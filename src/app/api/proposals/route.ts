@@ -25,7 +25,7 @@ export async function GET(request: Request) {
       return NextResponse.json(proposal);
     }
     return NextResponse.json(listProposals(db, hotel.id));
-  });
+  }, { readOnly: true });
 }
 
 export async function POST(request: Request) {

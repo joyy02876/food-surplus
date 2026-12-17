@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ArrowUpRight, Bot, Database, KeyRound, ServerCog, ShieldCheck } from "lucide-react";
 import { requirePageUser } from "@/lib/auth";
 import { dbLocation, getDb, isPersistent } from "@/lib/db";
+import { blobStateEnabled } from "@/lib/state-sync";
 import { DEMO_ACCOUNTS } from "@/lib/seed";
 import { liveModeConfigured } from "@/lib/agent";
 import { getSetupProgress, isCustomHotel } from "@/lib/onboarding";
@@ -27,8 +28,16 @@ export default async function SettingsPage() {
   const db = await getDb();
   const location = dbLocation();
   const persistent = isPersistent();
-  const storage =
-    location === ":memory:"
+  const blobMode = blobStateEnabled();
+  const durable = blobMode || (persistent && location !== ":memory:" && !location.startsWith(os.tmpdir()));
+  const storage = blobMode
+    ? {
+        key: "blob-snapshot",
+        label: "Shared snapshot in Vercel Blob",
+        detail:
+          "This deployment runs on serverless instances, each with its own SQLite file. Every change is written to a private Vercel Blob snapshot before the response is sent, and other instances load that snapshot on their next request — so registered workspaces, plans and approvals are shared across instances and survive cold starts.",
+      }
+    : location === ":memory:"
       ? { key: "memory", label: "In-memory SQLite", detail: "This instance could not write a database file, so data lives only in memory and resets when the server process restarts." }
       : location.startsWith(os.tmpdir())
         ? { key: "temp-file", label: "Temporary SQLite file", detail: "The workspace filesystem is read-only (typical on serverless hosting), so SQLite falls back to a temporary file inside this instance. It persists across page refreshes and requests handled by the same instance, but not across cold starts or across instances." }
@@ -210,8 +219,8 @@ export default async function SettingsPage() {
           </p>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <h2 className="font-display text-xl font-medium text-ink">{storage.label}</h2>
-            <Badge tone={persistent && storage.key === "local-file" ? "ok" : "amber"}>
-              {persistent && storage.key === "local-file" ? "Persistent on this host" : "Non-persistent across restarts"}
+            <Badge tone={durable ? "ok" : "amber"}>
+              {durable ? (blobMode ? "Synced across instances" : "Persistent on this host") : "Non-persistent across restarts"}
             </Badge>
           </div>
           <p className="mt-2 text-xs leading-relaxed text-ink-soft">{storage.detail}</p>
@@ -230,10 +239,10 @@ export default async function SettingsPage() {
             </div>
           </dl>
           <p className="mt-3 rounded-xl bg-ivory px-3 py-2.5 text-[11px] leading-relaxed text-ink-soft">
-            <span className="font-semibold text-ink">Deployment note:</span> serverless platforms with a read-only
-            filesystem cannot keep a local SQLite file between cold starts or across regions. For a shared production
-            deployment, run this app on a host with a persistent disk or swap the storage layer for a hosted database;
-            the schema and engine are isolated in <code className="font-mono">src/lib/db.ts</code>.
+            <span className="font-semibold text-ink">Deployment note:</span>{" "}
+            {blobMode
+              ? "each serverless instance keeps its own SQLite file and syncs it through a private Vercel Blob snapshot (src/lib/state-sync.ts) — writes are pushed before the response is sent and pulled before the next request on any instance. Two writes made at the same instant on different instances can race (last write wins); for heavy multi-user traffic, run on a single host with a persistent disk or swap in a hosted database."
+              : "serverless platforms with a read-only filesystem cannot keep a local SQLite file between cold starts or across regions. For a shared production deployment, run this app on a host with a persistent disk or swap the storage layer for a hosted database; the schema and engine are isolated in src/lib/db.ts."}
           </p>
         </Card>
 

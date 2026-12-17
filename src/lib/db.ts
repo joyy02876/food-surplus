@@ -1,8 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { promises as fs } from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { seedDatabase } from "./seed";
+import { blobStateEnabled, pullSnapshotIfChanged, pushSnapshot, TMP_DB_FILE } from "./state-sync";
 
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS hotels (
@@ -152,6 +152,7 @@ CREATE INDEX IF NOT EXISTS idx_proposals_hotel ON proposals (hotel_id, created_a
 let db: DatabaseSync | null = null;
 let probedPath: string | null = null;
 let usingMemory = false;
+let syncedRequestKey: string | null = null;
 
 function tryOpen(file: string): DatabaseSync | null {
   try {
@@ -177,10 +178,9 @@ async function openDatabase(): Promise<DatabaseSync> {
   } catch {
     // directory not creatable (read-only deployment filesystem) — fall through
   }
-  const tmpFile = path.join(os.tmpdir(), "foodwise-demo.db");
-  const tmp = tryOpen(tmpFile);
+  const tmp = tryOpen(TMP_DB_FILE);
   if (tmp) {
-    probedPath = tmpFile;
+    probedPath = TMP_DB_FILE;
     return tmp;
   }
   usingMemory = true;
@@ -188,18 +188,19 @@ async function openDatabase(): Promise<DatabaseSync> {
   return new DatabaseSync(":memory:");
 }
 
-/** True when the SQLite file is writable on disk (local dev / VM with a volume). */
-export function isPersistent(): boolean {
-  return probedPath !== null && probedPath !== ":memory:";
+/** Blob-synced mode always owns the temp file, even if the local data/ folder happens to be writable. */
+function openTempDatabase(): DatabaseSync {
+  const tmp = tryOpen(TMP_DB_FILE);
+  if (tmp) {
+    probedPath = TMP_DB_FILE;
+    return tmp;
+  }
+  usingMemory = true;
+  probedPath = ":memory:";
+  return new DatabaseSync(":memory:");
 }
 
-export function dbLocation(): string {
-  return probedPath ?? "(not opened)";
-}
-
-export async function getDb(): Promise<DatabaseSync> {
-  if (db) return db;
-  const handle = await openDatabase();
+function ensureSchemaAndSeed(handle: DatabaseSync): void {
   handle.exec(SCHEMA);
   const row = handle.prepare("SELECT COUNT(*) AS n FROM hotels").get() as { n: number };
   if (row.n === 0) {
@@ -217,7 +218,57 @@ export async function getDb(): Promise<DatabaseSync> {
   handle.exec(
     "INSERT OR IGNORE INTO hotel_setup (hotel_id, completed_at) SELECT id, '2026-12-03T00:00:00.000Z' FROM hotels WHERE scenario_key IN ('overproduction', 'volatile', 'budget')",
   );
+}
+
+async function currentRequestKey(): Promise<string> {
+  try {
+    const { headers } = await import("next/headers");
+    return (await headers()).get("x-vercel-id") ?? "no-request-id";
+  } catch {
+    return "no-request-id";
+  }
+}
+
+/** True when the SQLite file is writable on disk (local dev / VM with a volume). */
+export function isPersistent(): boolean {
+  return probedPath !== null && probedPath !== ":memory:";
+}
+
+export function dbLocation(): string {
+  return probedPath ?? "(not opened)";
+}
+
+export async function getDb(): Promise<DatabaseSync> {
+  if (!blobStateEnabled()) {
+    if (db) return db;
+    const handle = await openDatabase();
+    ensureSchemaAndSeed(handle);
+    db = handle;
+    return db;
+  }
+  // Serverless mode: reload the shared Blob snapshot once per request before touching SQLite.
+  const requestKey = await currentRequestKey();
+  let snapshotMissing = false;
+  if (requestKey !== syncedRequestKey) {
+    syncedRequestKey = requestKey;
+    const outcome = await pullSnapshotIfChanged();
+    if (outcome === "changed" && db) {
+      try {
+        db.close();
+      } catch {
+        // already closed
+      }
+      db = null;
+      probedPath = null;
+      usingMemory = false;
+    }
+    snapshotMissing = outcome === "missing";
+  }
+  if (db) return db;
+  const handle = openTempDatabase();
+  ensureSchemaAndSeed(handle);
   db = handle;
+  if (snapshotMissing) await pushSnapshot(db);
   return db;
 }
 

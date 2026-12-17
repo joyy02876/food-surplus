@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { createSession, hashPassword } from "@/lib/auth";
 import { fail, readJson } from "@/lib/api";
 import { getDb } from "@/lib/db";
+import { pushSnapshot } from "@/lib/state-sync";
 import { recordActivity } from "@/lib/proposals";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -65,6 +66,7 @@ export async function POST(request: Request) {
       throw error;
     }
     await createSession(userId);
+    await pushSnapshot(db);
     return NextResponse.json({ ok: true, redirect: "/app/setup", hotel: { id: hotelId, name: hotelName, city, rooms } });
   } catch (error) {
     console.error("[api/register] failed:", error instanceof Error ? error.message : "unknown error");

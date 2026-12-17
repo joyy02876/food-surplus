@@ -112,5 +112,5 @@ export async function GET() {
       )
       .all(hotel.id, DEMO_TODAY);
     return NextResponse.json({ today: DEMO_TODAY, entries: rows });
-  });
+  }, { readOnly: true });
 }

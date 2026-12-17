@@ -36,6 +36,10 @@ CREATE TABLE IF NOT EXISTS session_revocations (
   token_hash TEXT PRIMARY KEY,
   revoked_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS hotel_setup (
+  hotel_id TEXT PRIMARY KEY,
+  completed_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS suppliers (
   id TEXT PRIMARY KEY,
   hotel_id TEXT NOT NULL,
@@ -209,6 +213,10 @@ export async function getDb(): Promise<DatabaseSync> {
       throw error;
     }
   }
+  // Databases created before self-service onboarding existed: the seeded demo hotels are complete.
+  handle.exec(
+    "INSERT OR IGNORE INTO hotel_setup (hotel_id, completed_at) SELECT id, '2026-12-03T00:00:00.000Z' FROM hotels WHERE scenario_key IN ('overproduction', 'volatile', 'budget')",
+  );
   db = handle;
   return db;
 }
@@ -222,7 +230,7 @@ export async function resetDemoData(): Promise<void> {
       DELETE FROM recipe_items; DELETE FROM production; DELETE FROM plan_entries;
       DELETE FROM proposals; DELETE FROM agent_logs; DELETE FROM activity;
       DELETE FROM sessions; DELETE FROM session_revocations; DELETE FROM services; DELETE FROM recipes;
-      DELETE FROM ingredients; DELETE FROM suppliers; DELETE FROM users; DELETE FROM hotels;
+      DELETE FROM ingredients; DELETE FROM suppliers; DELETE FROM hotel_setup; DELETE FROM users; DELETE FROM hotels;
     `);
     seedDatabase(handle);
     handle.exec("COMMIT");

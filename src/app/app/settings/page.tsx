@@ -1,13 +1,14 @@
 import os from "node:os";
 import Link from "next/link";
-import { Bot, Database, KeyRound, ServerCog, ShieldCheck } from "lucide-react";
+import { ArrowUpRight, Bot, Database, KeyRound, ServerCog, ShieldCheck } from "lucide-react";
 import { requirePageUser } from "@/lib/auth";
 import { dbLocation, getDb, isPersistent } from "@/lib/db";
 import { DEMO_ACCOUNTS } from "@/lib/seed";
 import { liveModeConfigured } from "@/lib/agent";
+import { getSetupProgress, isCustomHotel } from "@/lib/onboarding";
 import { DEMO_TODAY, fmtLongDate } from "@/lib/dates";
 import { fmtAed, fmtNum } from "@/lib/format";
-import { Badge, Card, DemoNote, Stat } from "@/components/ui";
+import { Badge, Card, DemoNote, buttonClass } from "@/components/ui";
 import { SettingsForm } from "@/components/settings-form";
 
 export const dynamic = "force-dynamic";
@@ -45,6 +46,8 @@ export default async function SettingsPage() {
     { label: "Workspace users", value: count(db, "users", hotel.id) },
   ];
   const accounts = DEMO_ACCOUNTS.filter((account) => account.email === user.email || account.hotel === hotel.name);
+  const custom = isCustomHotel(hotel);
+  const setup = getSetupProgress(db, hotel);
 
   return (
     <div className="space-y-6">
@@ -57,10 +60,35 @@ export default async function SettingsPage() {
         </p>
       </div>
 
-      <DemoNote>
-        Demo date {fmtLongDate(DEMO_TODAY)}. All hotels, menus, suppliers, guests and history in this workspace are
-        deterministic sample data generated for the demo.
-      </DemoNote>
+      {custom ? (
+        <DemoNote>
+          Workspace created through registration · demo date {fmtLongDate(DEMO_TODAY)}. Everything shown in {hotel.name} is
+          the data entered in Hotel setup — no seeded sample data.
+        </DemoNote>
+      ) : (
+        <DemoNote>
+          Demo date {fmtLongDate(DEMO_TODAY)}. All hotels, menus, suppliers, guests and history in this workspace are
+          deterministic sample data generated for the demo.
+        </DemoNote>
+      )}
+
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-paper px-5 py-4">
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">Hotel setup</p>
+          <p className="mt-1 text-sm font-medium text-ink">
+            {setup.completedAt ? "Setup complete" : "Setup in progress"}
+          </p>
+          <p className="mt-0.5 text-xs leading-relaxed text-ink-soft">
+            {setup.counts.suppliers} supplier{setup.counts.suppliers === 1 ? "" : "s"} · {setup.counts.ingredients} ingredient
+            {setup.counts.ingredients === 1 ? "" : "s"} · {setup.counts.recipes} recipe{setup.counts.recipes === 1 ? "" : "s"} ·{" "}
+            {setup.counts.scheduledServices} scheduled service{setup.counts.scheduledServices === 1 ? "" : "s"} — edit the
+            hotel profile, suppliers, ingredients, recipes or service schedule in the guide.
+          </p>
+        </div>
+        <Link href="/app/setup" className={`${buttonClass("secondary", "md")} shrink-0`}>
+          {setup.completedAt ? "Open hotel setup" : "Continue setup"} <ArrowUpRight size={14} />
+        </Link>
+      </div>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.25fr_1fr]">
         <Card className="p-5">
@@ -127,31 +155,50 @@ export default async function SettingsPage() {
           </Card>
 
           <Card className="p-5">
-            <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">
-              <ShieldCheck size={12} /> Demo accounts
-            </p>
-            <h2 className="mt-1 font-display text-lg font-medium text-ink">Sign in as another property</h2>
-            <p className="mt-1 text-[11px] leading-relaxed text-ink-soft">
-              Sign out, then choose another hotel on the login screen. Each account sees only its own property.
-            </p>
-            <ul className="mt-3 space-y-2">
-              {accounts.map((account) => (
-                <li key={account.email} className="rounded-xl border border-line bg-ivory/70 px-3 py-2.5 text-[11px]">
-                  <p className="font-semibold text-ink">
-                    {account.hotel} <span className="font-normal text-muted">· {account.city} · {account.rooms} rooms</span>
-                  </p>
-                  <p className="mt-0.5 text-ink-soft">
-                    {account.name} — {account.role}
-                  </p>
-                  <p className="mt-1 font-mono text-[10.5px] text-muted">
-                    {account.email} · {account.password}
-                  </p>
-                </li>
-              ))}
-            </ul>
-            <Link href="/app/assistant" className="mt-3 inline-block text-[11px] font-semibold text-navy-700 underline underline-offset-2 hover:text-navy-600">
-              Test tenant isolation with the assistant →
-            </Link>
+            {accounts.length > 0 ? (
+              <>
+                <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">
+                  <ShieldCheck size={12} /> Demo accounts
+                </p>
+                <h2 className="mt-1 font-display text-lg font-medium text-ink">Sign in as another property</h2>
+                <p className="mt-1 text-[11px] leading-relaxed text-ink-soft">
+                  Sign out, then choose another hotel on the login screen. Each account sees only its own property.
+                </p>
+                <ul className="mt-3 space-y-2">
+                  {accounts.map((account) => (
+                    <li key={account.email} className="rounded-xl border border-line bg-ivory/70 px-3 py-2.5 text-[11px]">
+                      <p className="font-semibold text-ink">
+                        {account.hotel} <span className="font-normal text-muted">· {account.city} · {account.rooms} rooms</span>
+                      </p>
+                      <p className="mt-0.5 text-ink-soft">
+                        {account.name} — {account.role}
+                      </p>
+                      <p className="mt-1 font-mono text-[10.5px] text-muted">
+                        {account.email} · {account.password}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+                <Link href="/app/assistant" className="mt-3 inline-block text-[11px] font-semibold text-navy-700 underline underline-offset-2 hover:text-navy-600">
+                  Test tenant isolation with the assistant →
+                </Link>
+              </>
+            ) : (
+              <>
+                <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">
+                  <ShieldCheck size={12} /> Workspace access
+                </p>
+                <h2 className="mt-1 font-display text-lg font-medium text-ink">Private to {hotel.name}</h2>
+                <p className="mt-1 text-[11px] leading-relaxed text-ink-soft">
+                  This workspace was created through registration and is separate from the seeded demo hotels. Only
+                  accounts belonging to {hotel.name} can sign in to it — the demo properties and other registered hotels
+                  cannot see its suppliers, recipes, plans or finances.
+                </p>
+                <Link href="/register" className="mt-3 inline-block text-[11px] font-semibold text-navy-700 underline underline-offset-2 hover:text-navy-600">
+                  Create another workspace →
+                </Link>
+              </>
+            )}
           </Card>
         </div>
       </div>
@@ -228,8 +275,8 @@ export default async function SettingsPage() {
           ))}
         </div>
         <p className="mt-3 text-[11px] leading-relaxed text-muted">
-          Counts are live from the database and scoped to your signed-in property. The other two demo hotels have their
-          own separate records.
+          Counts are live from the database and scoped to your signed-in property. Every other workspace has its own
+          separate records.
         </p>
       </Card>
     </div>

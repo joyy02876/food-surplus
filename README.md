@@ -10,6 +10,12 @@ ingredients, suppliers, 30 days of service history, budgets, forecasts and AI co
 deterministic sample data, clearly labelled in the UI. Currency: AED. The demo date is fixed at
 **Friday 4 December 2026** (`DEMO_TODAY`) so the numbers are reproducible.
 
+You can also **create your own hotel workspace**: `/register` (linked from the login page as
+"Create a workspace") builds a brand-new, isolated tenant with no seeded data and opens a six-step
+manager setup wizard — hotel profile and budgets, suppliers, ingredients, recipes and menu, the
+next four days of service, then a review — after which the whole workspace works from the data you
+entered.
+
 ---
 
 ## Demo accounts
@@ -22,6 +28,34 @@ deterministic sample data, clearly labelled in the UI. Currency: AED. The demo d
 
 The login page lets you enter any of the three workspaces with one click. Each account only ever
 sees its own hotel.
+
+**Create your own workspace** — click **Create a workspace** on the login page (or open
+`/register`). Enter the hotel name, city, rooms, your name, email and password, and FoodWise
+creates a new isolated hotel tenant (`h-custom-…`) with its own manager account, signs you in, and
+takes you to **Hotel setup** (`/app/setup`), a guided six-step wizard:
+
+1. **Hotel profile & budgets** — name, city, rooms, optional workspace label and note, daily and
+   weekly food budgets, forecast safety buffer.
+2. **Suppliers** — name, city and lead time (0–14 days) for each supplier you buy from.
+3. **Ingredients** — name, category, unit (kg, L, pcs, g, ml), unit price, stock on hand, reorder
+   point, supplier and expiry date.
+4. **Recipes & menu** — Breakfast/Lunch/Dinner recipe with a course and ingredient lines
+   (quantity per portion); the cost per portion is calculated live from your ingredient prices.
+5. **Service schedule** — expected guests for Breakfast, Lunch and Dinner on the next four days
+   (`2026-12-04` → `2026-12-07`); a blank or 0 cell removes that service.
+6. **Review & finish** — checklist of what is complete, what is missing, and what happens next;
+   **Complete setup & open dashboard** marks setup done and opens the workspace (you can also
+   open the dashboard without finishing — the Overview keeps a "Finish setting up" reminder).
+
+Every step is saved through `POST /api/setup` (actions `profile`, `add_supplier`,
+`delete_supplier`, `add_ingredient`, `delete_ingredient`, `add_recipe`, `delete_recipe`,
+`schedule`, `complete`) and stays editable afterwards from Settings → Hotel setup. A new workspace
+starts with **no history**: Forecasting reports "not enough history" until at least two closed
+services exist per meal, and you build that history by recording actual produced / consumed /
+discarded portions in Waste Intelligence. Inventory, Meal Planning, the budget optimizer and the
+assistant work from your recipes, prices, stock and schedule as soon as you enter them. Registered
+hotels are fully isolated: they never see the demo hotels' data and the demo hotels never see
+theirs.
 
 ---
 
@@ -66,7 +100,15 @@ AI Assistant · Reports · Settings**. The signed-in hotel is always visible in 
   history and audit trail; CSV export for each report.
 - **Settings** — daily/weekly budget and forecast safety buffer (scoped to the signed-in hotel),
   signed-in property card, demo accounts, live data counts, storage & persistence status, AI mode
-  and guardrails, sign out, reset demo data.
+  and guardrails, sign out, reset demo data. Includes a **Hotel setup** summary card linking back to
+  the guided setup wizard; for registered workspaces the demo-accounts card is replaced by a
+  "Private to {hotel}" access note.
+- **Self-service registration & manager onboarding** — `/register` creates a brand-new isolated
+  hotel tenant plus a General Manager account (scrypt-hashed password, duplicate-email rejection,
+  validation on every field) and redirects straight to `/app/setup`, the six-step guided setup
+  wizard described under *Demo accounts* above. The Overview shows a "Finish setting up" banner
+  until setup is completed; validated rules protect data integrity (a supplier with ingredients, an
+  ingredient used by a recipe, or a recipe with recorded service history cannot be deleted).
 - **Human-in-the-loop approval** — menu changes, production adjustments, procurement lists and
   budget optimizations are only ever drafted as proposals. Each proposal shows what changes, why,
   financial impact, operational impact and supporting calculation detail, with **Approve / Edit /
@@ -109,16 +151,20 @@ src/lib/
   reports.ts         daily / weekly / monthly / usage / budget / efficiency / history report data
   proposals.ts       proposal drafting, editing, approval, rejection, plan application
   agent.ts           8 tool definitions, deterministic router, live model loop, logging
+  onboarding.ts      setup dates, ingredient categories/units, recipe courses, setup progress,
+                     loadSetupData for the guided setup wizard
   proposal-view.ts   payload -> display model for proposal cards
   api.ts, client.ts  request validation / JSON response helpers (server / browser)
 src/app/
   login/             sign-in page
-  app/               authenticated workspace: layout + 8 sidebar pages
-  api/               login, logout, forecast, optimize, plan, proposals, waste, agent,
-                     settings, export, health
+  register/          self-service workspace registration page (new hotel + manager account)
+  app/               authenticated workspace: layout + 8 sidebar pages + setup/ (guided wizard)
+  api/               login, logout, register, setup, forecast, optimize, plan, proposals, waste,
+                     agent, settings, export, health
 src/components/      shell, charts, plan editor, optimizer panel, proposal card, waste form,
-                     assistant chat, settings form, login form, UI primitives
-scripts/             acceptance.mjs, engine-checks.mts, ai-fallback-check.mjs
+                     assistant chat, settings form, login form, register form, setup wizard,
+                     UI primitives
+scripts/             acceptance.mjs, onboarding-check.mjs, engine-checks.mts, ai-fallback-check.mjs
 ```
 
 Legacy paths from the earlier single-hotel prototype (`/app/predict`, `/app/surplus`,
@@ -144,6 +190,7 @@ isolated in `src/lib/db.ts`, so a hosted database can replace SQLite without tou
 | `users` | `id` PK, `hotel_id`, `email` UNIQUE, `name`, `role`, `password_hash`, `password_salt` | Managers; scrypt hash (128 hex) + 16-byte salt |
 | `sessions` | `token_hash` PK (SHA-256 hex), `user_id`, `expires_at`, `created_at` | Server-side sessions (7-day TTL) |
 | `session_revocations` | `token_hash` PK, `revoked_at` | Logged-out sessions, checked before accepting a signed cookie without a session row |
+| `hotel_setup` | `hotel_id` PK, `completed_at` | Present once a workspace has completed the guided setup (seeded demo hotels are pre-filled as complete; registered hotels get a row when the manager clicks "Complete setup") |
 | `suppliers` | `id` PK, `hotel_id`, `name`, `city`, `lead_days` | 5 suppliers per hotel |
 | `ingredients` | `id` PK, `hotel_id`, `name`, `category`, `unit`, `stock_qty`, `unit_price`, `supplier_id`, `expires_on`, `min_stock` | 60 per hotel |
 | `recipes` | `id` PK, `hotel_id`, `name`, `meal_type`, `course`, `note` | 18 / 16 / 15 recipes per hotel |
@@ -236,11 +283,12 @@ Exactly eight tools, every one scoped to the signed-in user's hotel id from the 
 
 ## Acceptance tests and results
 
-Three runnable scripts live in `scripts/`:
+Four runnable scripts live in `scripts/`:
 
 | Script | What it covers | Result |
 | --- | --- | --- |
 | `node scripts/acceptance.mjs main` then (after a server restart) `node scripts/acceptance.mjs persist` | 10 acceptance tests over real HTTP + SQLite inspection: isolation, forecasting, waste, inventory, optimizer, agent routing, clarification, approval gating, persistence, error handling, plus page/UI rendering | **153 + 8 checks passed, 0 failed** |
+| `node scripts/onboarding-check.mjs` | Self-service registration + guided manager setup over HTTP + SQLite: form validation, tenant creation (hashed password, custom scenario, zero seeded rows), every `POST /api/setup` action and its rejection rules, all 9 pages rendering on an empty and a populated workspace, isolation against the demo hotels (forged `hotelId`, sibling setup/settings pages), optimizer/plan/agent on the new tenant, setup completion, delete protection, logout, and full workspace cleanup | **99 checks passed, 0 failed** |
 | `npx -y tsx@4 scripts/engine-checks.mts` | Engine-level checks on a throwaway DB copy: expired-stock exclusion, insufficient-data behaviour, weekday skip disclosure, optimizer invariants over a 216-case grid (3 hotels × 3 meals × 2 dates × 3 guest counts × 4 budgets) | **18 checks passed, 0 failed; 216/216 grid cases consistent** |
 | `node scripts/ai-fallback-check.mjs` (app started with a key pointing at a dead endpoint) | Live-AI-configured mode with unreachable provider falls back to the deterministic engine with a caveat; key never leaks | **9 checks passed, 0 failed** |
 
@@ -325,7 +373,16 @@ screenshots were not captured because the browser panel was not visible in this 
 - **Optimizer**: single-service scope, heuristics (right-size, same-course substitution, optional
   trimming) rather than a global MILP; it only reduces/swaps within the existing menu and never
   adds new recipes.
-- **Sequential ids/seeding** are deterministic per hotel; resetting demo data signs everyone out.
+- **Sequential ids/seeding** are deterministic per hotel; resetting demo data signs everyone out
+  and removes all registered workspaces along with their data.
+- **New workspaces start from zero history**: forecasting stays in "not enough history" until at
+  least two closed services per meal are recorded in Waste Intelligence; waste trends and meal
+  performance fill in from recorded actuals. Nothing is fabricated for a registered hotel.
+- **Registered workspace on serverless hosting**: the instance that handled `/api/register` holds
+  the new hotel and user in its temporary SQLite file. Because each serverless instance has its
+  own database, a later request routed to another instance will not find that user and treats the
+  session as signed out. Local runs, Docker/VM deployments with a persistent disk (or a hosted
+  database) keep registered workspaces fully working across restarts and instances.
 - No supplier delivery, invoicing or payment integration — procurement is a recorded purchase list
   only, by design.
 
@@ -369,6 +426,8 @@ PORT=3100 npm run dev &
 node scripts/acceptance.mjs main
 # restart the dev server, then run the persistence phase (test 9)
 node scripts/acceptance.mjs persist
+# self-service registration + guided setup suite (cleans up after itself)
+node scripts/onboarding-check.mjs
 # engine-level checks (works on a copy, safe to run any time)
 npx -y tsx@4 scripts/engine-checks.mts
 # optional: live-AI fallback (dead endpoint)
@@ -378,6 +437,8 @@ BASE=http://localhost:3101 node scripts/ai-fallback-check.mjs
 
 `scripts/acceptance.mjs` defaults to `BASE=http://localhost:3100` and expects freshly reset demo
 data; `persist` reuses the session cookie saved by `main` in `/tmp/fw_state.json`.
+`scripts/onboarding-check.mjs` registers a throwaway hotel, walks every setup action and page, and
+deletes the rows it created at the end.
 
 ---
 

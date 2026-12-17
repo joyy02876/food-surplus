@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ArrowRight, Building2, Loader2, LockKeyhole, MapPin, ShieldCheck } from "lucide-react";
@@ -96,6 +97,15 @@ export function LoginForm({ accounts }: { accounts: DemoAccount[] }) {
           {busy === "manual" ? "Signing in…" : "Sign in"}
         </button>
       </form>
+
+      <p className="mt-4 rounded-xl border border-line bg-ivory/70 px-3.5 py-3 text-xs leading-relaxed text-ink-soft">
+        New hotel or first time here?{" "}
+        <Link href="/register" className="font-semibold text-navy-700 underline underline-offset-2 hover:text-navy-600">
+          Create a workspace
+        </Link>{" "}
+        — register a manager account and the guided setup walks you through the hotel details, budgets, suppliers,
+        ingredients and recipes.
+      </p>
 
       <div className="mt-8">
         <div className="flex items-center justify-between gap-3">

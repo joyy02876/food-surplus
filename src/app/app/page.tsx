@@ -15,6 +15,7 @@ import { requirePageUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { DEMO_TODAY, fmtLongDate } from "@/lib/dates";
 import { getOverview, weeklyBudgetStatus } from "@/lib/overview";
+import { getSetupProgress, isCustomHotel } from "@/lib/onboarding";
 import { fmtAed, fmtNum } from "@/lib/format";
 import { Badge, ButtonLink, Card, DemoNote, Stat, buttonClass } from "@/components/ui";
 import { BudgetExpenditureChart, ConsumptionChart, WasteTrendChart } from "@/components/charts";
@@ -33,6 +34,8 @@ export default async function OverviewPage() {
   const lastClosed = o.budgetChart[o.budgetChart.length - 2];
   const withinBudget = t.plannedCostToday <= t.budget;
   const firstName = user.name.split(" ")[0];
+  const custom = isCustomHotel(hotel);
+  const setup = getSetupProgress(db, hotel);
 
   return (
     <div className="space-y-6">
@@ -61,10 +64,40 @@ export default async function OverviewPage() {
         </div>
       </div>
 
-      <DemoNote>
-        All hotels, menus, suppliers, guests and history in this workspace are deterministic sample data generated for
-        the demo ({fmtAed(hotel.daily_budget, 0)} daily budget · {(hotel.buffer_pct * 100).toFixed(0)}% safety buffer).
-      </DemoNote>
+      {!setup.completedAt ? (
+        <Link
+          href="/app/setup"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-navy-700/20 bg-navy-50 px-4 py-3 text-sm text-navy-800 transition-colors hover:border-navy-700/45"
+        >
+          <span className="flex items-start gap-2.5">
+            <ClipboardCheck size={16} className="mt-0.5 shrink-0 text-navy-700" />
+            <span>
+              <span className="font-semibold">Finish setting up {hotel.name}.</span>{" "}
+              <span className="text-xs leading-relaxed text-ink-soft">
+                {setup.ready
+                  ? "Everything needed is in place — complete the guide to close these reminders."
+                  : `Still to do: ${setup.missing.join("; ").toLowerCase()}.`}
+              </span>
+            </span>
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-navy-700">
+            Continue setup <ArrowUpRight size={13} />
+          </span>
+        </Link>
+      ) : null}
+
+      {custom ? (
+        <DemoNote>
+          This workspace belongs to {hotel.name}. Every menu, supplier, ingredient, recipe and service shown here is the
+          data entered in Hotel setup ({fmtAed(hotel.daily_budget, 0)} daily budget · {(hotel.buffer_pct * 100).toFixed(0)}% safety
+          buffer). Add more at any time from Settings → Hotel setup.
+        </DemoNote>
+      ) : (
+        <DemoNote>
+          All hotels, menus, suppliers, guests and history in this workspace are deterministic sample data generated for
+          the demo ({fmtAed(hotel.daily_budget, 0)} daily budget · {(hotel.buffer_pct * 100).toFixed(0)}% safety buffer).
+        </DemoNote>
+      )}
 
       {o.openProposals > 0 ? (
         <Link

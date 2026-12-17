@@ -436,6 +436,7 @@ export function seedDatabase(db: DatabaseSync): void {
   const insUser = db.prepare(
     "INSERT INTO users (id, hotel_id, email, name, role, password_hash, password_salt) VALUES (?, ?, ?, ?, ?, ?, ?)",
   );
+  const insHotelSetup = db.prepare("INSERT OR IGNORE INTO hotel_setup (hotel_id, completed_at) VALUES (?, ?)");
   const insSupplier = db.prepare("INSERT INTO suppliers (id, hotel_id, name, city, lead_days) VALUES (?, ?, ?, ?, ?)");
   const insIngredient = db.prepare(
     "INSERT INTO ingredients (id, hotel_id, name, category, unit, stock_qty, unit_price, supplier_id, expires_on, min_stock) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -640,6 +641,7 @@ export function seedDatabase(db: DatabaseSync): void {
       0.06,
     );
     updBudget.run(dailyBudget, dailyBudget * 7, hid);
+    insHotelSetup.run(hid, "2026-12-03T00:00:00.000Z");
   }
 }
 
